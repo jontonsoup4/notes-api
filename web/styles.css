@@ -511,7 +511,6 @@ dialog p {
 dialog form button.primary {
   width: 100%;
 }
-.invitation,
 .person,
 article {
   border-top: 1px solid var(--line);
@@ -521,6 +520,102 @@ article {
 .person span {
   overflow-wrap: anywhere;
   min-width: 0;
+}
+.teamManager {
+  overflow-wrap: anywhere;
+}
+.teamSummary {
+  margin: 12px 0 18px;
+}
+.teamSummary strong {
+  font-size: 17px;
+  letter-spacing: -0.3px;
+}
+.teamSummary small {
+  padding: 3px 10px;
+  background: var(--tint);
+  color: var(--blue);
+  border-radius: 20px;
+  font-weight: 600;
+}
+.teamTabs {
+  background: #f1f3f8;
+  border-radius: 10px;
+  padding: 4px;
+  gap: 2px;
+}
+.teamTabs button {
+  color: var(--muted);
+  padding: 9px 4px;
+  font-size: 13px;
+}
+.teamTabs .chosen {
+  background: white;
+  color: var(--blue);
+  box-shadow: 0 1px 4px #1a264420;
+}
+.teamManager h3 {
+  font-size: 15px;
+  margin: 22px 0 0;
+}
+.teamManager p {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.teamManager [role='status'] {
+  color: #146957;
+}
+.teamManager .full {
+  margin-top: 16px;
+  width: 100%;
+  border: 1px solid var(--line);
+  padding: 11px;
+}
+.teamManager .danger,
+.teamManager summary {
+  color: #a62e27;
+}
+.teamManager .danger.full {
+  border-color: #f0cecb;
+}
+.teamManager summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.teamManager .person {
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.teamManager .avatar {
+  width: 30px;
+  height: 30px;
+}
+.pending {
+  flex-wrap: wrap;
+}
+.pending small {
+  display: block;
+}
+.pending button {
+  font-size: 13px;
+}
+.inviteResult {
+  border: 1px solid #cbd4fc;
+  background: #f5f7ff;
+  padding: 16px;
+  margin-top: 16px;
+  border-radius: 12px;
+}
+.teamAction {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 18px;
+}
+.teamAction h3 {
+  margin: 0;
+}
+.teamAction select {
+  margin-top: 7px;
 }
 .compare {
   background: #fff8df;
@@ -739,6 +834,7 @@ pre {
     padding: 6px;
     border: 0;
   }
+  .roster svg:last-child,
   .roster small {
     display: none;
   }

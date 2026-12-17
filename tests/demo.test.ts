@@ -85,9 +85,22 @@ test('the browser client exercises every endpoint and masks credentials in the i
   expect(entries.at(-1)).toMatchObject({ status: 204, response: 'No content' });
   await call('remove', { teamId, userId });
   expect(entries.at(-1)).toMatchObject({ status: 204, response: 'No content' });
+  await call('renameTeam', { teamId, body: { name: 'Renamed' } });
+  await call('invite', { teamId, body: { email } });
+  const pending = await call('invitations', { teamId });
+  expect(pending.data[0]?.email).toBe(email);
+  await call('revoke', { teamId, body: { email } });
+  const reissued = await call('invite', { teamId, body: { email } });
+  session.token = member;
+  await call('join', { teamId, body: { token: reissued.data.token } });
+  session.token = owner;
+  await call('transfer', { teamId, body: { userId } });
+  await call('leaveTeam', { teamId });
+  session.token = member;
+  await call('deleteTeam', { teamId, body: { confirmName: 'Renamed' } });
   const successful = entries.filter((entry) => entry.status >= 200 && entry.status < 300);
   expect(new Set(successful.map((entry) => entry.key))).toEqual(new Set(keys));
-  for (const secret of [password, member, owner, token])
+  for (const secret of [password, member, owner, token, reissued.data.token])
     expect(JSON.stringify(entries)).not.toContain(secret);
 });
 

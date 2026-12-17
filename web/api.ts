@@ -1,6 +1,7 @@
 export type User = { id: string; email: string };
 export type Team = { id: string; name: string };
 export type Member = { role: 'MEMBER' | 'OWNER'; user: User };
+export type PendingInvite = { email: string; expiresAt: string };
 export type Invite = { token: string; expiresAt: string };
 export type Draft = { title: string; content: string };
 export type Note = Draft & {
@@ -30,6 +31,12 @@ type Responses = {
   teams: Result<Team[]>;
   team: Result<Team>;
   createTeam: Result<Team>;
+  renameTeam: Result<Team>;
+  deleteTeam: null;
+  leaveTeam: null;
+  transfer: null;
+  invitations: Result<PendingInvite[]>;
+  revoke: null;
   members: Result<Member[]>;
   invite: Result<Invite>;
   join: Result<Member>;
@@ -57,6 +64,12 @@ export const endpoints: Record<Key, [string, string, string]> = {
   teams: ['GET', teams, 'Load teams'],
   createTeam: ['POST', teams, 'Create team'],
   team: ['GET', team, 'Open a team'],
+  renameTeam: ['PATCH', team, 'Rename team'],
+  deleteTeam: ['DELETE', team, 'Delete team as owner'],
+  leaveTeam: ['DELETE', team + '/membership', 'Leave team'],
+  transfer: ['POST', team + '/ownership', 'Transfer ownership'],
+  invitations: ['GET', team + '/invitations', 'View pending invitations'],
+  revoke: ['DELETE', team + '/invitations', 'Revoke invitation'],
   members: ['GET', team + '/members', 'View members'],
   invite: ['POST', team + '/invitations', 'Invite as owner'],
   join: ['POST', team + '/invitations/accept', 'Join team'],

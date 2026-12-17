@@ -8,7 +8,7 @@ import * as teams from './teams.service.js';
 export const teamRouter = Router();
 
 teamRouter.post('/', async (req, res) => {
-  const { name } = schema.createTeam.parse(req.body);
+  const { name } = schema.teamName.parse(req.body);
   res.status(201).json({ data: await teams.createTeam(res.locals.user.id, name) });
 });
 
@@ -28,7 +28,7 @@ teamRouter.get('/:teamId/members', async (req, res) => {
 
 teamRouter.post('/:teamId/invitations', async (req, res) => {
   const { teamId } = schema.teamParams.parse(req.params);
-  const { email } = schema.inviteMember.parse(req.body);
+  const { email } = schema.invitationEmail.parse(req.body);
   const invitation = await teams.inviteMember({ teamId, userId: res.locals.user.id }, email);
   res.status(201).json({ data: invitation });
 });
@@ -57,6 +57,44 @@ teamRouter.delete('/:teamId/trash', async (req, res) => {
     throw new ApiError(400, 'INVALID_REQUEST', 'Empty Trash accepts no filters or request body.');
   }
   await emptyTrash({ teamId, userId: res.locals.user.id });
+  res.sendStatus(204);
+});
+
+teamRouter.patch('/:teamId', async (req, res) => {
+  const { teamId } = schema.teamParams.parse(req.params);
+  const { name } = schema.teamName.parse(req.body);
+  res.json({ data: await teams.renameTeam({ teamId, userId: res.locals.user.id }, name) });
+});
+
+teamRouter.get('/:teamId/invitations', async (req, res) => {
+  const { teamId } = schema.teamParams.parse(req.params);
+  res.json({ data: await teams.listInvitations({ teamId, userId: res.locals.user.id }) });
+});
+
+teamRouter.delete('/:teamId/invitations', async (req, res) => {
+  const { teamId } = schema.teamParams.parse(req.params);
+  const { email } = schema.invitationEmail.parse(req.body);
+  await teams.revokeInvitation({ teamId, userId: res.locals.user.id }, email);
+  res.sendStatus(204);
+});
+
+teamRouter.post('/:teamId/ownership', async (req, res) => {
+  const { teamId } = schema.teamParams.parse(req.params);
+  const { userId } = schema.transferOwnership.parse(req.body);
+  await teams.transferOwnership({ teamId, userId: res.locals.user.id }, userId);
+  res.sendStatus(204);
+});
+
+teamRouter.delete('/:teamId/membership', async (req, res) => {
+  const { teamId } = schema.teamParams.parse(req.params);
+  await teams.leaveTeam({ teamId, userId: res.locals.user.id });
+  res.sendStatus(204);
+});
+
+teamRouter.delete('/:teamId', async (req, res) => {
+  const { teamId } = schema.teamParams.parse(req.params);
+  const { confirmName } = schema.deleteTeam.parse(req.body);
+  await teams.deleteTeam({ teamId, userId: res.locals.user.id }, confirmName);
   res.sendStatus(204);
 });
 

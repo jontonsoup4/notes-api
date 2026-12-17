@@ -243,3 +243,152 @@ test('a fresh invitation restores access and authorship on the same login after 
     .query({ version: 1, trashGeneration: 1 })
     .expect(204);
 });
+
+test('management requires live ownership and does not expose a team to outsiders', async () => {
+  const group = await team();
+  const actor = await member(group.id);
+  const other = await team();
+  const path = group.path;
+  const actions = [
+    () => api.patch(path).send({ name: 'Research' }),
+    () => api.get(path + '/invitations'),
+    () => api.delete(path + '/invitations').send({ email: other.owner.email }),
+    () => api.post(path + '/ownership').send({ userId: actor.id }),
+    () => api.delete(path).send({ confirmName: 'Design' }),
+  ];
+  for (const action of actions) {
+    await action().expect(401);
+    await action().auth(actor.token, bearer).expect(403);
+    await action().auth(other.owner.token, bearer).expect(404);
+  }
+  await api
+    .delete(path + '/membership')
+    .auth(other.owner.token, bearer)
+    .expect(404);
+  const rename = (body: object) => api.patch(path).auth(group.owner.token, bearer).send(body);
+  await rename({ name: '   ' }).expect(400);
+  await rename({ name: 'New', role: 'OWNER' }).expect(400);
+  const renamed = await rename({ name: ' Research ' }).expect(200);
+  expect(renamed.body.data).toMatchObject({ name: 'Research', id: group.id });
+  await api.get(path).auth(actor.token, bearer).expect(200, renamed.body);
+});
+
+test('pending invites only expose active recipient and expiry, and revocation is team scoped', async () => {
+  const a = await team();
+  const b = await team();
+  const candidate = await user();
+  const issue = async (group: typeof a, email: string) =>
+    (
+      await api
+        .post(group.path + '/invitations')
+        .auth(group.owner.token, bearer)
+        .send({ email })
+        .expect(201)
+    ).body.data;
+  const first = await issue(a, candidate.email);
+  const other = await issue(b, candidate.email);
+  const expiredEmail = 'expired@example.com';
+  await issue(a, expiredEmail);
+  await db.orm.Invitation.where({ teamId: a.id, email: expiredEmail }).update({
+    expiresAt: new Date(0),
+  });
+  const path = a.path + '/invitations';
+  await api
+    .get(path)
+    .auth(a.owner.token, bearer)
+    .expect(200, { data: [{ email: candidate.email, expiresAt: first.expiresAt }] });
+  const revoke = () => api.delete(path).auth(a.owner.token, bearer);
+  await revoke().expect(400);
+  await revoke().send({ email: candidate.email.toUpperCase() }).expect(204);
+  await revoke().send({ email: candidate.email }).expect(404);
+  await api.get(path).auth(a.owner.token, bearer).expect(200, { data: [] });
+  await api
+    .post(path + '/accept')
+    .auth(candidate.token, bearer)
+    .send({ token: first.token })
+    .expect(404);
+  await api
+    .post(b.path + '/invitations/accept')
+    .auth(candidate.token, bearer)
+    .send({ token: other.token })
+    .expect(201);
+});
+
+test('transfer rolls back for a nonmember, changes permissions immediately and lets the previous owner leave', async () => {
+  const { id, path, owner, notes, members } = await team();
+  const next = await member(id);
+  const other = await team();
+  const transfer = (userId: string) =>
+    api
+      .post(path + '/ownership')
+      .auth(owner.token, bearer)
+      .send({ userId });
+  const leave = (token: string) => api.delete(path + '/membership').auth(token, bearer);
+  const original = await api
+    .post(notes)
+    .auth(owner.token, bearer)
+    .send({ title: 'Keep', content: 'Durable' })
+    .expect(201);
+  await leave(owner.token).expect(403);
+  await transfer(owner.id).expect(409);
+  await transfer(other.owner.id).expect(404);
+  await transfer(next.id).expect(204);
+  const roster = await api.get(members).auth(owner.token, bearer).expect(200);
+  expect(roster.body.data).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ role: 'OWNER', user: expect.objectContaining({ id: next.id }) }),
+      expect.objectContaining({ role: 'MEMBER', user: expect.objectContaining({ id: owner.id }) }),
+    ]),
+  );
+  await transfer(owner.id).expect(403);
+  await api.delete(path).auth(owner.token, bearer).send({ confirmName: 'Design' }).expect(403);
+  await leave(next.token).expect(403);
+  await leave(owner.token).expect(204);
+  await api.get(notes).auth(owner.token, bearer).expect(404);
+  await leave(owner.token).expect(404);
+  await api
+    .get(notes + '/' + original.body.data.id)
+    .auth(next.token, bearer)
+    .expect(200, original.body);
+});
+
+test('owner deletion requires the current team name and cascades only within the selected team', async () => {
+  const group = await team();
+  const other = await team();
+  const author = await member(group.id);
+  const { path, notes, owner } = group;
+  const draft = { title: 'Notes', content: 'First' };
+  const created = await api.post(notes).auth(author.token, bearer).send(draft).expect(201);
+  const url = notes + '/' + created.body.data.id;
+  await api
+    .patch(url)
+    .auth(owner.token, bearer)
+    .send({ version: 1, content: 'Second' })
+    .expect(200);
+  await api
+    .delete(url)
+    .auth(owner.token, bearer)
+    .query({ version: 2, trashGeneration: 1 })
+    .expect(204);
+  await api.post(notes).auth(owner.token, bearer).send(draft).expect(201);
+  await api
+    .post(path + '/invitations')
+    .auth(owner.token, bearer)
+    .send({ email: other.owner.email })
+    .expect(201);
+  const remove = () => api.delete(path).auth(owner.token, bearer);
+  await remove().expect(400);
+  await api.patch(path).auth(owner.token, bearer).send({ name: 'Renamed' }).expect(200);
+  await remove().send({ confirmName: 'Design' }).expect(409);
+  await api.get(path).auth(author.token, bearer).expect(200);
+  await remove().send({ confirmName: 'Renamed' }).expect(204);
+  await api.get(path).auth(owner.token, bearer).expect(404);
+  const teamId = group.id;
+  expect(await db.orm.Team.where({ id: teamId }).all()).toEqual([]);
+  expect(await db.orm.Note.where({ teamId }).all()).toEqual([]);
+  expect(await db.orm.TeamMember.where({ teamId }).all()).toEqual([]);
+  expect(await db.orm.Invitation.where({ teamId }).all()).toEqual([]);
+  expect(await db.orm.NoteRevision.where({ noteId: created.body.data.id }).all()).toEqual([]);
+  await api.get(other.path).auth(other.owner.token, bearer).expect(200);
+  await api.get(teams).auth(author.token, bearer).expect(200, { data: [] });
+});

@@ -10,7 +10,6 @@ import {
   Save,
   Search,
   Trash2,
-  UserMinus,
   Users,
 } from 'lucide-react';
 import {
@@ -23,10 +22,10 @@ import {
   type User,
   type Team,
   type History,
-  type Invite,
 } from './api';
 import { loadHistory, restoreFromHistory } from './history';
-import { Modal, Pager, CopyValue, timestamp } from './Controls';
+import { Modal, Pager, timestamp } from './Controls';
+import { TeamManager } from './TeamManager';
 
 type Props = {
   call: Call;
@@ -38,7 +37,7 @@ type Props = {
   setDirty: (value: boolean) => void;
   clearError: () => void;
 };
-type Panel = 'members' | 'team' | 'join' | 'history';
+type Panel = 'manage' | 'team' | 'join' | 'history';
 const blank = { title: '', content: '' };
 const initial = { deleted: false, search: '', page: 1 };
 
@@ -54,7 +53,6 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
   const [draft, setDraft] = useState<Draft>(blank);
   const [conflict, setConflict] = useState<Note>();
   const [panel, setPanel] = useState<Panel>();
-  const [invite, setInvite] = useState<Invite>();
   const [history, setHistory] = useState<History & { refreshed?: boolean }>();
   const teamId = team?.id;
   const owner = members.some((m) => m.user.id === user.id && m.role === 'OWNER');
@@ -69,7 +67,6 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
   function show(next?: Panel) {
     clearError();
     setPanel(next);
-    setInvite(undefined);
   }
   function select(item?: Note, create = false) {
     setNote(item);
@@ -209,10 +206,6 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
     await loadList(teamId, initial, false);
   }
   async function teamAction(data: FormData) {
-    if (panel === 'members') {
-      setInvite((await call('invite', { teamId, body: { email: data.get('email') } })).data);
-      return;
-    }
     if (!canLeave()) return;
     let id;
     if (panel === 'team')
@@ -224,10 +217,28 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
     show();
     await loadTeams(id);
   }
-  async function remove(member: Member) {
-    if (!confirm('Remove ' + member.user.email + ' from this team?')) return;
-    await call('remove', { teamId, userId: member.user.id });
-    setMembers((await call('members', { teamId })).data);
+  function updateTeam(next: Team) {
+    setTeam(next);
+    setTeams((old) => old.map((t) => (t.id === next.id ? next : t)));
+  }
+
+  async function manageTeam() {
+    if (!teamId) return;
+    const current = await call('team', { teamId });
+    const roster = await call('members', { teamId });
+    updateTeam(current.data);
+    setMembers(roster.data);
+    show('manage');
+  }
+
+  async function afterExit() {
+    show();
+    select();
+    setTeam(undefined);
+    setMembers([]);
+    setList(undefined);
+    setTeams((old) => old.filter((item) => item.id !== teamId));
+    await loadTeams();
   }
 
   return (
@@ -268,18 +279,12 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
           </div>
           {team && (
             <>
-              <button
-                className="roster"
-                onClick={() =>
-                  run(async () => {
-                    setMembers((await call('members', { teamId })).data);
-                    show('members');
-                  })
-                }
-              >
+              <button className="roster" onClick={() => run(manageTeam)}>
                 <Users />
-                Members · {members.length}
-                <small className="push">{owner ? 'Owner' : 'Member'}</small>
+                Manage team
+                <small className="push">
+                  {owner ? 'Owner' : 'Member'} · {members.length}
+                </small>
                 <ChevronRight />
               </button>
               <button
@@ -500,7 +505,7 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
           }
           title={
             {
-              members: 'Team members',
+              manage: 'Manage team',
               team: 'Create team',
               join: 'Join team',
               history: history?.current.deletedAt ? 'Recover note' : 'Revision history',
@@ -510,7 +515,13 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
           close={() => show()}
         >
           {notice}
-          {panel === 'history' && history ? (
+          {panel === 'manage' && team ? (
+            <TeamManager
+              {...{ team, owner, members, user, call, run, clearError, canLeave, afterExit }}
+              onRename={updateTeam}
+              onMembers={setMembers}
+            />
+          ) : panel === 'history' && history ? (
             <>
               {history.refreshed ? (
                 <div role="alert" className="error">
@@ -574,77 +585,34 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
               )}
             </>
           ) : (
-            <>
-              {panel === 'members' &&
-                members.map((m) => (
-                  <div className="row person" key={m.user.id}>
-                    <span>{m.user.email}</span>
-                    <small className="push">{m.role}</small>
-                    {owner && m.role !== 'OWNER' && (
-                      <button
-                        className="danger"
-                        aria-label={'Remove ' + m.user.email}
-                        onClick={() => run(() => remove(m))}
-                      >
-                        <UserMinus />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              {(panel !== 'members' || owner) && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const data = new FormData(e.currentTarget);
-                    run(() => teamAction(data));
-                  }}
-                >
-                  {panel === 'team' && (
-                    <label>
-                      Team name
-                      <input required name="name" />
-                    </label>
-                  )}
-                  {panel === 'join' && (
-                    <>
-                      <label>
-                        Team ID
-                        <input required name="teamId" />
-                      </label>
-                      <label>
-                        Invitation token
-                        <input required type="password" name="token" />
-                      </label>
-                    </>
-                  )}
-                  {panel === 'members' && (
-                    <label>
-                      Teammate email
-                      <input
-                        required
-                        type="email"
-                        name="email"
-                        onChange={() => setInvite(undefined)}
-                      />
-                    </label>
-                  )}
-                  <button className="primary">
-                    {panel === 'members'
-                      ? 'Create invitation'
-                      : panel === 'join'
-                        ? 'Accept invitation'
-                        : 'Create team'}
-                  </button>
-                </form>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const data = new FormData(e.currentTarget);
+                run(() => teamAction(data));
+              }}
+            >
+              {panel === 'team' ? (
+                <label>
+                  Team name
+                  <input required name="name" />
+                </label>
+              ) : (
+                <>
+                  <label>
+                    Team ID
+                    <input required name="teamId" />
+                  </label>
+                  <label>
+                    Invitation token
+                    <input required type="password" name="token" />
+                  </label>
+                </>
               )}
-              {invite && teamId && (
-                <section key={invite.token} className="invitation">
-                  <p>Share privately. Expires {timestamp(invite.expiresAt)}.</p>
-                  <CopyValue label="Team ID" value={teamId} />
-                  <CopyValue label="Invitation token" value={invite.token} />
-                </section>
-              )}
-            </>
+              <button className="primary">
+                {panel === 'team' ? 'Create team' : 'Accept invitation'}
+              </button>
+            </form>
           )}
         </Modal>
       )}

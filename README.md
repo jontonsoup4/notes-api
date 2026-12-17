@@ -24,20 +24,21 @@ Before listening, the server checks file access, compares the stored Prisma `app
 
 The server listens on loopback. Stop it with Ctrl+C. To run compiled JavaScript, use `npm run build` followed by `npm start`. On SIGINT or SIGTERM the server stops accepting requests, drains connections and disconnects Prisma, with a ten-second deadline.
 
-### Test all 19 endpoints in your browser
+### Test in your browser
 
 Open the demo app ([/demo/](http://127.0.0.1:3000/demo/)) on the API port. Express serves a small Vite and React app on the same origin. **Use test data.** Actions change the configured database. The app stores the login token in the tab's session storage.
 
 1. Create an account to exercise registration, login and profile lookup. Alternatively, select a seeded email and enter the `DEMO_PASSWORD` used when seeding. Click the connection badge to repeat the health check or your email to reload your profile.
-2. Create a team. In **Members**, invite a second email. Copy the team ID and one-time token into **Join team** in a separate tab signed in as that user. The invitation appears only in the owner's dialog.
+2. Create a team. Open **Manage team → Invitations**. Create a test invitation, reissue it and revoke it, then invite a second email. Copy the team ID and one-time token into **Join team** in a separate tab signed in as that user. The invitation appears only in the owner's dialog.
 3. Create a note, search for it and open it in both tabs. Save different edits in each. The second save returns `409`. Compare the latest text with your draft, choose **Keep draft for review**, merge the edits and save.
 4. Open **History** and compare the current text with a saved revision. If a teammate saves again before you confirm, the dialog refreshes and asks you to review the new version. Restoring an older revision of an active note asks before discarding a draft. As the author or owner, move the note to **Trash**, select it there and choose **Recover** → **Recover latest version**. Check that the version stays the same and **History** becomes available again. To test concurrent recovery, leave an unsaved draft open as the author and trash the note from the owner’s tab. In the author’s tab, open **History** and recover the note. The demo keeps the draft and shows the recovered text for comparison before you save.
-5. In a disposable team, trash the test note again. As the owner, open **Trash** and confirm **Empty Trash**. This permanently removes every trashed note in that team, including all revisions. Members can recover their own notes until deletion, but only owners see this button. Remove the second member from **Members** as the owner.
-6. Open **API inspector** to see the last 25 requests, including method, path, status, elapsed time and JSON. Passwords, bearer credentials and invitation tokens are redacted. Note text and emails remain visible. **Endpoints** checks off each route on a successful response. Sign out and switch accounts in the same tab to cover both roles. Signing out clears request details but keeps the checklist until you clear it or reload.
+5. In a disposable team, trash the test note again. As the owner, open **Trash** and confirm **Empty Trash**. This permanently removes every trashed note in that team, including all revisions. Members can recover their own notes until deletion, but only owners see this button. Use **Manage team → Members** to remove a member. Reinvite them and have them rejoin.
+6. In **Manage team → Settings**, rename the disposable team and transfer ownership to the other member. The former owner can now leave. In the new owner’s tab, reopen **Manage team** to refresh the role, then expand **Delete team** in **Settings** and type the current team name to confirm permanent deletion.
+7. Open **API inspector** to see the last 25 requests, including method, path, status, elapsed time and JSON. Passwords, bearer credentials and invitation tokens are redacted. Note text and emails remain visible. **Endpoints** checks off each route on a successful response. Sign out and switch accounts in the same tab to cover both roles. Signing out clears request details but keeps the checklist until you clear it or reload.
 
 `npm run dev` builds the UI once, then watches the API. After changing `web/`, run `npm run build:web` and refresh. `npm run build` includes both the backend and the demo.
 
-## Three design decisions
+## Design decisions
 
 ### 1. SQLite with a typed database contract
 
@@ -61,7 +62,7 @@ An authorized edit can still erase useful work. I store the previous text in the
 
 ## Running the tests
 
-After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, member removal and rejoining, version bounds, unchanged saves, version preservation and delayed requests across repeated trash cycles, revision pruning, stale restore confirmations, trash expiry, owner-only purging, write throttling, rollback, startup failures and all 19 endpoints through the dashboard client.
+After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, ownership transfer and rollback, invitation revocation, leaving, team deletion, member removal and rejoining, version bounds, unchanged saves, version preservation and delayed requests across repeated trash cycles, revision pruning, stale restore confirmations, trash expiry, owner-only purging, write throttling, rollback, startup failures and all 25 endpoints through the dashboard client.
 
 For all checks, run the following from the project root.
 
@@ -225,6 +226,12 @@ Registration and login share an in-memory limit of 30 requests per IP per 15 min
 | POST   | `/teams`                                                   | `name` → 201 team with creator enrolled as owner                  |
 | GET    | `/teams`                                                   | 200 joined teams                                                  |
 | GET    | `/teams/:teamId`                                           | 200 team                                                          |
+| PATCH  | `/teams/:teamId`                                           | Owner sends `name` → 200 renamed team                             |
+| DELETE | `/teams/:teamId`                                           | Owner sends `confirmName` → 204 permanently deletes team          |
+| POST   | `/teams/:teamId/ownership`                                 | Owner sends member `userId` → 204 transfers ownership             |
+| DELETE | `/teams/:teamId/membership`                                | Member leaves the team → 204                                      |
+| GET    | `/teams/:teamId/invitations`                               | Owner only → 200 pending invitations with email and expiry        |
+| DELETE | `/teams/:teamId/invitations`                               | Owner sends `email` in JSON → 204 revokes current invitation      |
 | GET    | `/teams/:teamId/members`                                   | 200 memberships with role, join date and public user              |
 | POST   | `/teams/:teamId/invitations`                               | `email` → 201 `token, expiresAt`                                  |
 | POST   | `/teams/:teamId/invitations/accept`                        | Invitation `token` → 201 membership                               |
@@ -248,7 +255,7 @@ Public profiles contain `id, email, createdAt`. A note contains `id, title, cont
 
 **Retention.** When saving a new snapshot, the service keeps the newest 100 for that note and prunes the rest in the same transaction. Older snapshots are permanently removed and return 404 on restore. The limit counts saved snapshots, so gaps in version numbers do not shorten the history. Existing longer histories are trimmed when the next snapshot is saved for that note. Startup and reads never trim the history of active notes. Moving a note to trash or recovering it never creates or prunes a snapshot.
 
-PATCH requires `version`. DELETE and all revision restores require both `version` and `trashGeneration`. Each counter accepts integers from 1 through 9,007,199,254,740,990 so the next increment stays within JavaScript’s safe integer range. Missing or invalid counters return 400. A stale counter on an otherwise valid write returns 409. A content change and its snapshot commit together. Restoring an earlier revision of an active note preserves authorship. Trash and recovery update `deletedAt` and `updatedAt` and increment only `trashGeneration`.
+A note PATCH requires `version`. Moving a note to trash and all revision restores require both `version` and `trashGeneration`. Each counter accepts integers from 1 through 9,007,199,254,740,990 so the next increment stays within JavaScript’s safe integer range. Missing or invalid counters return 400. A stale counter on an otherwise valid write returns 409. A content change and its snapshot commit together. Restoring an earlier revision of an active note preserves authorship. Trash and recovery update `deletedAt` and `updatedAt` and increment only `trashGeneration`.
 
 **Upgrading an existing database.** Run `npm run db:migrate` before starting the updated server. The migration initializes `trashGeneration` to 1 for every existing note, including notes in trash. Content versions and saved snapshots keep their original numbers. Rebuild the demo and refresh any open tabs so clients send both counters.
 
@@ -284,16 +291,26 @@ Other errors use the same envelope without `details`. Status codes include 400 f
 | Delete a note or recover it from trash | Any   | Own only | 404                |
 | Permanently empty team trash           | Yes   | 403      | 404                |
 | Invite a teammate or remove a member   | Yes   | 403      | 404                |
+| View, reissue or revoke invitations    | Yes   | 403      | 404                |
+| Rename or delete the team              | Yes   | 403      | 404                |
+| Transfer ownership to a member         | Yes   | 403      | 404                |
+| Leave the team                         | 403   | Yes      | 404                |
 | Remove the owner                       | 403   | 403      | 404                |
 
-Anyone signed in can create a team. Members see each other's email addresses. Registration does not verify mailbox ownership. Treat email addresses as account labels. This local service has no mail delivery, ownership transfer, self-removal, user deletion or team deletion endpoint.
+Anyone signed in can create a team. Members see each other's email addresses. Registration does not verify mailbox ownership. Treat email addresses as account labels. This local service has no mail delivery or user deletion endpoint.
+
+**Managing a team.** Select the team in the sidebar and open **Manage team**. Members can view the roster and copy the team ID. Owners can also remove members, manage invitations and change the team name. Opening the dialog refreshes the team name and roles without replacing an open note draft.
+
+- **Transfer ownership** promotes an existing member and makes the previous owner a member in the same transaction. A missing target returns 404 and rolls back the change. The old owner loses owner permissions immediately. Pending invitations stay with the team.
+- **Leave team** removes only the caller’s membership. Their notes and authorship remain. The owner must transfer ownership first. Rejoining requires a fresh invitation.
+- **Delete team** requires a JSON body containing `confirmName` equal to the exact current team name. A mismatch returns 409. Deletion permanently removes the team, all memberships, invitations, active and trashed notes, and all revisions. User accounts and other teams remain intact. The 30-day trash window does not apply to team deletion.
 
 **Joining a team** requires two steps.
 
 1. The owner creates an invitation for the intended email address and privately shares the team ID and one-time token with the teammate through a trusted channel. The response is the same whether the address is registered or available. Inviting a current member returns 409.
 2. The recipient registers if needed, signs in with the matching account and accepts using the invitation token in the JSON body. Their login JWT stays in the Authorization header. A valid token grants the MEMBER role. A well-formed token that is expired, replaced, used, or supplied for another email or team returns 404.
 
-Each invitation expires after one hour. Only its SHA-256 digest is stored alongside the team, email and expiration. Reissuing for the same team and email immediately invalidates the old token. Issuing also removes expired invitations for that team. Acceptance consumes the token and creates membership in one transaction.
+Each invitation expires after one hour. Only its SHA-256 digest is stored alongside the team, email and expiration. Reissuing for the same team and email immediately invalidates the old token. The pending list excludes expired invitations and never exposes tokens or their hashes. Revoking by email invalidates the current invitation for that team. Issuing also removes expired invitations for that team. Acceptance consumes the token and creates membership in one transaction.
 
 JWTs identify the user by subject and expire after the configured lifetime. Middleware checks the HS256 signature, expiration and current user. Roles live in SQLite. A protected team operation reads membership in the same transaction as the work. All note lookups and mutations constrain both IDs, even for someone who belongs to both teams. The team list filters directly by membership. Removing a member takes effect on subsequent requests with the same token. Their notes retain attribution, and the owner can delete them.
 
@@ -359,26 +376,8 @@ erDiagram
 Prisma generates UUIDs independently of insert order. They cost more index space than integer keys. Access checks apply regardless of how a client obtained an ID.
 
 - Unique normalized email handles duplicate registration, including concurrent attempts. The membership primary key `(teamId, userId)` prevents duplicates and supports roster reads. A separate `userId` index supports finding a user's teams.
-- One transaction creates the team and owner atomically. The migration adds a role check and a partial unique index for `OWNER`. SQLite enforces at most one owner. The creation and removal rules keep at least one through the API.
+- One transaction creates the team and owner atomically. The migration adds a role check and a partial unique index for `OWNER`. SQLite enforces at most one owner. Team creation, transactional ownership transfer and the membership rules keep exactly one owner while a team exists.
 - `(teamId, updatedAt DESC, id ASC)` matches the note filter and sort. The UUID breaks timestamp ties. `authorId` indexes the foreign key. Deleting a team at the database level cascades to notes and memberships. Users with either reference are protected by restrictive foreign keys. Notes reference users independently of membership.
-
-### Change the Prisma contract
-
-This project pins the Prisma CLI to `8.0.0-rc.43` and the `@prisma/orm-*` packages to `8.0.0-rc.28`. Prisma 8 is a release candidate and SQLite support is in Early Access. Check [Prisma's versioning guidance](https://www.prisma.io/docs/versioning-and-support) before upgrading these packages together.
-
-The generated contract and types are checked in, so a clean install needs no generation step. After editing `prisma/contract.prisma`, run the following against your development database.
-
-```sh
-npm run db:generate
-npx prisma migration plan --name describe-change
-# Review the new migration under prisma/migrations/app/ before applying it.
-npx prisma migration check
-npm run db:migrate
-npx prisma db verify
-npm test
-```
-
-`npm run db:generate` runs `prisma contract emit`. Commit the contract, both files in `src/config/generated/` and the changes under `prisma/migrations/` together. The initial migration uses SQL for the role check, partial owner index and descending note index. Preserve them when rebuilding either table. If you edit a new `migration.ts` by hand, run `node path/to/migration.ts` to regenerate its artifacts before checking and applying it.
 
 ## Project layout
 
