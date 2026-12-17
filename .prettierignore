@@ -2,3 +2,4 @@ package-lock.json
 prisma/migrations
 dist
 coverage
+src/config/generated

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { email } from '../auth/auth.schema';
+import { email } from '../auth/auth.schema.js';
 
 export const teamParams = z.object({ teamId: z.uuid() });
 export const memberParams = teamParams.extend({ userId: z.uuid() });

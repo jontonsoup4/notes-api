@@ -1,10 +1,10 @@
 import express from 'express';
 import helmet from 'helmet';
-import { authenticate } from './middleware/auth';
-import { handleErrors } from './middleware/errors';
-import { authRouter } from './modules/auth/auth.routes';
-import { teamRouter } from './modules/teams/teams.routes';
-import { notFound } from './utils/errors';
+import { authenticate } from './middleware/auth.js';
+import { handleErrors } from './middleware/errors.js';
+import { authRouter } from './modules/auth/auth.routes.js';
+import { teamRouter } from './modules/teams/teams.routes.js';
+import { notFound } from './utils/errors.js';
 
 export function createApp() {
   const app = express();

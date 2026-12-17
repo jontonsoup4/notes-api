@@ -1,26 +1,23 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { randomBytes } from 'node:crypto';
-import { db } from '../../config/db';
-import { env } from '../../config/env';
-import { ApiError } from '../../utils/errors';
-import type { Credentials } from './auth.schema';
+import { db } from '../../config/db.js';
+import { env } from '../../config/env.js';
+import { ApiError } from '../../utils/errors.js';
+import type { Credentials } from './auth.schema.js';
 
-export const publicUser = { id: true, email: true, createdAt: true };
+export const publicUser = ['id', 'email', 'createdAt'] as const;
 const rounds = 12;
 // Even an unknown email goes through one password comparison.
 const dummyHash = bcrypt.hashSync(randomBytes(32).toString('hex'), rounds);
 
 export async function register({ email, password }: Credentials) {
   const passwordHash = await bcrypt.hash(password, rounds);
-  return db.user.create({ data: { email, passwordHash }, select: publicUser });
+  return db.orm.User.select(...publicUser).create({ email, passwordHash });
 }
 
 export async function login({ email, password }: Credentials) {
-  const user = await db.user.findUnique({
-    where: { email },
-    select: { id: true, passwordHash: true },
-  });
+  const user = await db.orm.User.select('id', 'passwordHash').where({ email }).first();
   const matches = await bcrypt.compare(password, user?.passwordHash ?? dummyHash);
   if (!user || !matches) {
     throw new ApiError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');

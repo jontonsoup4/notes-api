@@ -1,36 +1,35 @@
-import type { Prisma } from '@prisma/client';
-import { forbidden, notFound } from '../../utils/errors';
-import { type TeamScope, withMembership } from '../teams/access';
-import type { NoteInput, NoteQuery } from './notes.schema';
+import { or } from '@prisma/orm-sqlite/orm-client';
+import type { Transaction } from '../../config/db.js';
+import { forbidden, notFound } from '../../utils/errors.js';
+import { type TeamScope, withMembership } from '../teams/access.js';
+import type { NoteInput, NoteQuery } from './notes.schema.js';
 
 export function createNote(scope: TeamScope, { title, content }: NoteInput) {
   return withMembership(scope, (tx) =>
-    tx.note.create({
-      data: { teamId: scope.teamId, authorId: scope.userId, title, content },
-    }),
+    tx.orm.Note.create({ teamId: scope.teamId, authorId: scope.userId, title, content }),
   );
 }
 
 export function listNotes(scope: TeamScope, { page, limit, search }: NoteQuery) {
   return withMembership(scope, async (tx) => {
-    const where: Prisma.NoteWhereInput = { teamId: scope.teamId };
-    if (search) {
-      where.OR = [{ title: { contains: search } }, { content: { contains: search } }];
-    }
+    const notes = tx.orm.Note.where({ teamId: scope.teamId });
+    const pattern = `%${search}%`;
+    const matches = search
+      ? notes.where((note) => or(note.title.like(pattern), note.content.like(pattern)))
+      : notes;
 
-    const total = await tx.note.count({ where });
-    const data = await tx.note.findMany({
-      where,
-      orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    const { total } = await matches.aggregate((aggregate) => ({ total: aggregate.count() }));
+    const data = await matches
+      .orderBy([(note) => note.updatedAt.desc(), (note) => note.id.asc()])
+      .offset((page - 1) * limit)
+      .limit(limit)
+      .all();
     return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   });
 }
 
-async function findNote(tx: Prisma.TransactionClient, teamId: string, id: string) {
-  const note = await tx.note.findUnique({ where: { id, teamId } });
+async function findNote(tx: Transaction, teamId: string, id: string) {
+  const note = await tx.orm.Note.where({ id, teamId }).first();
   if (!note) throw notFound();
   return note;
 }
@@ -39,10 +38,11 @@ export function getNote(scope: TeamScope, id: string) {
   return withMembership(scope, (tx) => findNote(tx, scope.teamId, id));
 }
 
-export function editNote(scope: TeamScope, id: string, { title, content }: Partial<NoteInput>) {
+export function editNote(scope: TeamScope, id: string, changes: Partial<NoteInput>) {
   return withMembership(scope, async (tx) => {
-    await findNote(tx, scope.teamId, id);
-    return tx.note.update({ where: { id, teamId: scope.teamId }, data: { title, content } });
+    const note = await tx.orm.Note.where({ id, teamId: scope.teamId }).update(changes);
+    if (!note) throw notFound();
+    return note;
   });
 }
 
@@ -50,6 +50,6 @@ export function deleteNote(scope: TeamScope, id: string) {
   return withMembership(scope, async (tx, role) => {
     const note = await findNote(tx, scope.teamId, id);
     if (role !== 'OWNER' && note.authorId !== scope.userId) throw forbidden();
-    await tx.note.delete({ where: { id, teamId: scope.teamId } });
+    await tx.orm.Note.where({ id, teamId: scope.teamId }).delete();
   });
 }

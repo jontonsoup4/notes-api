@@ -9,3 +9,4 @@ coverage/
 *.db-*
 *.log
 .DS_Store
+.prisma/

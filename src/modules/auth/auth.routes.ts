@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
-import { authenticate } from '../../middleware/auth';
-import { credentials } from './auth.schema';
-import { login, register } from './auth.service';
+import { authenticate } from '../../middleware/auth.js';
+import { credentials } from './auth.schema.js';
+import { login, register } from './auth.service.js';
 
 export function authRouter() {
   const router = Router();

@@ -1,10 +1,10 @@
 import type { RequestHandler } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { db } from '../config/db';
-import { env } from '../config/env';
-import { publicUser } from '../modules/auth/auth.service';
-import { unauthorized } from '../utils/errors';
+import { db } from '../config/db.js';
+import { env } from '../config/env.js';
+import { publicUser } from '../modules/auth/auth.service.js';
+import { unauthorized } from '../utils/errors.js';
 
 declare module 'express-serve-static-core' {
   interface Locals {
@@ -26,7 +26,7 @@ export const authenticate: RequestHandler = async (req, res, next) => {
     throw unauthorized();
   }
 
-  const user = await db.user.findUnique({ where: { id: userId }, select: publicUser });
+  const user = await db.orm.User.select(...publicUser).first({ id: userId });
   if (!user) throw unauthorized();
   res.locals.user = user;
   next();

@@ -3,10 +3,10 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import request from 'supertest';
 import { expect, test } from 'vitest';
-import { createApp } from '../src/app';
-import { db } from '../src/config/db';
-import { env } from '../src/config/env';
-import { api, user } from './fixtures';
+import { createApp } from '../src/app.js';
+import { db } from '../src/config/db.js';
+import { env } from '../src/config/env.js';
+import { api, user } from './fixtures.js';
 
 const auth = '/api/v1/auth';
 const registration = auth + '/register';
@@ -29,7 +29,8 @@ test('registers a normalized email, stores a hash, logs in and resolves the sign
     .expect(201);
   const profile = result.body.data;
   expect(profile).toEqual({ id: expect.any(String), email, createdAt: expect.any(String) });
-  const row = await db.user.findUniqueOrThrow({ where: { email } });
+  const row = await db.orm.User.where({ email }).first();
+  expect.assert(row);
   expect(await bcrypt.compare(password, row.passwordHash)).toBe(true);
   const response = await api.post(login).send({ email: email.toUpperCase(), password }).expect(200);
   expect(response.body.data).toEqual({ token: expect.any(String), expiresIn: 600 });

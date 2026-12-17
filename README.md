@@ -2,11 +2,13 @@
 
 A local REST service for small teams. Each team has one owner, a membership list and shared plain-text notes. Members can edit each other's work. The original author and team owner can delete it.
 
-Built with Node.js 22, strict TypeScript, Express 5, SQLite, Prisma 6, Zod, bcryptjs and signed JWTs. Vitest and Supertest exercise the HTTP API against migrated SQLite databases.
+Built with Node.js 24, strict TypeScript, Express 5, SQLite, Prisma 8, Zod, bcryptjs and signed JWTs. Vitest and Supertest exercise the HTTP API against migrated SQLite databases.
 
 ## Run locally
 
-Use Node.js 22.14 or newer in the 22.x line and npm 10. With nvm, run `nvm install` in the project directory. The first installation needs network access for npm packages and Prisma engines. No database server or Docker setup is required.
+Use Node.js 24.11 or newer in the 24.x line and npm. With nvm, run `nvm install` in the project directory. Prisma uses Node's built-in SQLite driver. No database server or Docker setup is required.
+
+**Already have a database from Prisma 6?** Follow [Import an existing database](#import-an-existing-database) before running migrations. For a fresh checkout, run these commands from the project root.
 
 ```sh
 npm ci
@@ -20,7 +22,7 @@ Open a second terminal and run `curl -fsS http://127.0.0.1:3000/health`. Expect 
 
 ### Configuration and database
 
-`npm ci` generates Prisma Client. `npm run env:init` reads `.env.example` and writes a private `.env` with a random signing key and demo password. It refuses to overwrite an existing file. For manual setup, copy the example and fill in the blank values. Exported environment variables take precedence.
+`npm run env:init` reads `.env.example` and writes a private `.env` with a random signing key and demo password. It refuses to overwrite an existing file. For manual setup, copy the example and fill in the blank values. Exported environment variables take precedence.
 
 | Variable          | Local value or constraint                                                                                          |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -30,7 +32,7 @@ Open a second terminal and run `curl -fsS http://127.0.0.1:3000/health`. Expect 
 | `JWT_TTL_SECONDS` | 3600 by default, range 1–86400                                                                                     |
 | `DEMO_PASSWORD`   | Used only by the development seed. Same rules as registration                                                      |
 
-`npm run db:migrate` applies pending SQL migrations with `prisma migrate deploy`. Run it again after pulling schema changes. For schema development use `npx prisma migrate dev --name describe_change`, inspect the SQL, and commit the migration and schema together. Preserve the partial owner index and role check when rebuilding the membership table.
+`npm run db:migrate` runs `prisma db migrate` to create the SQLite file and apply pending migrations. Run it again after pulling database changes. The CLI and app share the same path resolution. Absolute URLs such as `file:/tmp/notes.db` also work.
 
 Seeding is optional. It runs in one transaction, skips any database with users and refuses to run under `NODE_ENV=production`. **Development credentials only.** Use the generated `DEMO_PASSWORD` in your local `.env` for all three accounts. Changing the file later does not reset stored passwords.
 
@@ -39,6 +41,40 @@ Seeding is optional. It runs in one transaction, skips any database with users a
 | ada@example.com | Owner   | —       |
 | ben@example.com | Member  | Member  |
 | cam@example.com | —       | Owner   |
+
+### Import an existing database
+
+Prisma 8 uses a new migration history and stores SQLite timestamps as ISO text. To upgrade this project's Prisma 6 database, stop the API and back up the old file. Keep your existing `.env` and signing key. Set `DATABASE_URL=file:./dev-v8.db` in `.env` to target a **new, empty file**. Check for a shell override before continuing.
+
+For an old database at `prisma/dev.db`, run the following from the project root. Skip the seed step.
+
+```sh
+npm ci
+npm run db:migrate
+npm run db:import -- prisma/dev.db
+npx prisma db verify
+npm run dev
+```
+
+The import reads the old file in read-only mode and copies users, password hashes, teams, memberships and notes in one transaction. It preserves IDs, converts timestamps and refuses to merge into a populated destination. Sign in and check your teams and notes before retiring the original file.
+
+### Change the Prisma contract
+
+This project pins the Prisma CLI to `8.0.0-rc.43` and the `@prisma/orm-*` packages to `8.0.0-rc.28`. Prisma 8 is a release candidate and SQLite support is in Early Access. Check [Prisma's versioning guidance](https://www.prisma.io/docs/versioning-and-support) before upgrading these packages together.
+
+The generated contract and types are checked in, so a clean install needs no generation step. After editing `prisma/contract.prisma`, run the following against your development database.
+
+```sh
+npm run db:generate
+npx prisma migration plan --name describe-change
+# Review the new migration under prisma/migrations/app/ before applying it.
+npx prisma migration check
+npm run db:migrate
+npx prisma db verify
+npm test
+```
+
+`npm run db:generate` runs `prisma contract emit`. Commit the contract, both files in `src/config/generated/` and the changes under `prisma/migrations/` together. The initial migration uses SQL for the role check, partial owner index and descending note index. Preserve them when rebuilding either table. If you edit a new `migration.ts` by hand, run `node path/to/migration.ts` to regenerate its artifacts before checking and applying it.
 
 ## Try a complete workflow
 
@@ -185,7 +221,7 @@ erDiagram
 Prisma generates UUIDs independently of insert order. They cost more index space than integer keys. Access checks apply regardless of how a client obtained an ID.
 
 - Unique normalized email handles duplicate registration, including concurrent attempts. The membership primary key `(teamId, userId)` prevents duplicates and supports roster reads. A separate `userId` index supports finding a user's teams.
-- One nested write creates the team and owner atomically. The migration adds a role check and a partial unique index for `OWNER`. SQLite enforces at most one owner. The creation and removal rules keep at least one through the API.
+- One transaction creates the team and owner atomically. The migration adds a role check and a partial unique index for `OWNER`. SQLite enforces at most one owner. The creation and removal rules keep at least one through the API.
 - `(teamId, updatedAt DESC, id ASC)` matches the note filter and sort. The UUID breaks timestamp ties. `authorId` indexes the foreign key. Deleting a team at the database level cascades to notes and memberships. Users with either reference are protected by restrictive foreign keys. Notes reference users independently of membership.
 
 ## Project layout and checks
@@ -195,7 +231,8 @@ Prisma generates UUIDs independently of insert order. They cost more index space
 | `src/app.ts`, `src/server.ts`                  | Express factory and separate process lifecycle                                                  |
 | `src/config/`, `src/middleware/`, `src/utils/` | Validated settings, client, authentication and errors                                           |
 | `src/modules/{auth,teams,notes}/`              | Route handlers, Zod schemas and business services. Team access checks live in `teams/access.ts` |
-| `prisma/`                                      | Schema, versioned SQL migrations and development seed                                           |
+| `prisma.config.ts`                             | SQLite connection, contract source and generated output paths                                   |
+| `prisma/`                                      | Prisma contract, migration history, legacy import and development seed                          |
 | `scripts/init-env.mjs`                         | Exclusive creation of local configuration                                                       |
 | `tests/`                                       | Database setup, fixture helpers and HTTP suites                                                 |
 
@@ -214,7 +251,7 @@ Run `npm run format` to rewrite formatting. Tests need only `npm ci`. Each test 
 
 ### 1. SQLite and Prisma
 
-The reviewer needs persistent relational data on a laptop. SQLite gives transactions, foreign keys and a single local file. Prisma generates typed queries and captures migration history. Handwritten SQL would reduce tooling and expose SQLite features directly, at the cost of manual result mapping. Prisma adds an engine download and the custom owner constraint still needs reviewed SQL. Two scoped npm overrides keep Prisma 6's configuration dependencies on patched releases. Recheck them when upgrading Prisma.
+SQLite gives the service transactions, foreign keys and a single local file. Prisma 8's SQLite client uses the generated contract for typed queries. The app uses `db.transaction` to keep membership checks and protected operations together. The migration history captures the schema, including SQLite constraints that need handwritten SQL. Tests exercise these constraints against a freshly migrated file.
 
 SQLite serializes writes. Long searches in transactions can delay other requests. I would move to PostgreSQL for multiple service instances or sustained write contention, then revisit isolation, locking and migration SQL. A provider switch alone would be insufficient.
 

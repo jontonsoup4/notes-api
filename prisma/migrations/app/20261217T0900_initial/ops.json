@@ -1,0 +1,482 @@
+[
+  {
+    "id": "table.Note",
+    "label": "Create table Note",
+    "summary": "Creates table Note with required columns",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "table",
+        "name": "Note"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Note\" does not exist",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "table",
+          "Note"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Note\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Note\"",
+        "sql": "CREATE TABLE \"Note\" (\n  \"authorId\" TEXT NOT NULL,\n  \"content\" TEXT NOT NULL,\n  \"createdAt\" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  \"id\" TEXT NOT NULL,\n  \"teamId\" TEXT NOT NULL,\n  \"title\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL,\n  PRIMARY KEY (\"id\"),\n  FOREIGN KEY (\"authorId\") REFERENCES \"User\" (\"id\") ON DELETE RESTRICT ON UPDATE CASCADE,\n  FOREIGN KEY (\"teamId\") REFERENCES \"Team\" (\"id\") ON DELETE CASCADE ON UPDATE CASCADE\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Note\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "table",
+          "Note"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Note\""
+        }
+      },
+      {
+        "description": "verify table \"Note\" has exactly its columns",
+        "sql": "SELECT (SELECT COUNT(*) FROM pragma_table_info('Note')) = 7 AND (SELECT COUNT(*) FROM pragma_table_info('Note') WHERE (name, LOWER(type), \"notnull\", pk) IN (VALUES ('authorId', 'text', 1, 0), ('content', 'text', 1, 0), ('createdAt', 'text', 1, 0), ('id', 'text', 1, 1), ('teamId', 'text', 1, 0), ('title', 'text', 1, 0), ('updatedAt', 'text', 1, 0))) = 7"
+      }
+    ]
+  },
+  {
+    "id": "table.Team",
+    "label": "Create table Team",
+    "summary": "Creates table Team with required columns",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "table",
+        "name": "Team"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Team\" does not exist",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "table",
+          "Team"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Team\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Team\"",
+        "sql": "CREATE TABLE \"Team\" (\n  \"createdAt\" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  \"id\" TEXT NOT NULL,\n  \"name\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Team\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "table",
+          "Team"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Team\""
+        }
+      },
+      {
+        "description": "verify table \"Team\" has exactly its columns",
+        "sql": "SELECT (SELECT COUNT(*) FROM pragma_table_info('Team')) = 4 AND (SELECT COUNT(*) FROM pragma_table_info('Team') WHERE (name, LOWER(type), \"notnull\", pk) IN (VALUES ('createdAt', 'text', 1, 0), ('id', 'text', 1, 1), ('name', 'text', 1, 0), ('updatedAt', 'text', 1, 0))) = 4"
+      }
+    ]
+  },
+  {
+    "id": "table.TeamMember",
+    "label": "Create table TeamMember",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "table",
+        "name": "TeamMember"
+      }
+    },
+    "precheck": [
+      {
+        "description": "Check absence",
+        "sql": "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = ?1 AND name = ?2)",
+        "params": [
+          "table",
+          "TeamMember"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "Create table TeamMember",
+        "sql": "CREATE TABLE \"TeamMember\" (\n        \"teamId\" TEXT NOT NULL,\n        \"userId\" TEXT NOT NULL,\n        \"role\" TEXT NOT NULL DEFAULT 'MEMBER' CHECK (\"role\" IN ('OWNER', 'MEMBER')),\n        \"createdAt\" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n        \"updatedAt\" TEXT NOT NULL,\n        PRIMARY KEY (\"teamId\", \"userId\"),\n        FOREIGN KEY (\"teamId\") REFERENCES \"Team\" (\"id\") ON DELETE CASCADE ON UPDATE CASCADE,\n        FOREIGN KEY (\"userId\") REFERENCES \"User\" (\"id\") ON DELETE RESTRICT ON UPDATE CASCADE\n      )"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Check creation",
+        "sql": "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = ?1 AND name = ?2)",
+        "params": [
+          "table",
+          "TeamMember"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "table.User",
+    "label": "Create table User",
+    "summary": "Creates table User with required columns",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "table",
+        "name": "User"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"User\" does not exist",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "table",
+          "User"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"User\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"User\"",
+        "sql": "CREATE TABLE \"User\" (\n  \"createdAt\" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  \"email\" TEXT NOT NULL,\n  \"id\" TEXT NOT NULL,\n  \"passwordHash\" TEXT NOT NULL,\n  \"updatedAt\" TEXT NOT NULL,\n  PRIMARY KEY (\"id\"),\n  UNIQUE (\"email\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"User\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "table",
+          "User"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"User\""
+        }
+      },
+      {
+        "description": "verify table \"User\" has exactly its columns",
+        "sql": "SELECT (SELECT COUNT(*) FROM pragma_table_info('User')) = 5 AND (SELECT COUNT(*) FROM pragma_table_info('User') WHERE (name, LOWER(type), \"notnull\", pk) IN (VALUES ('createdAt', 'text', 1, 0), ('email', 'text', 1, 0), ('id', 'text', 1, 1), ('passwordHash', 'text', 1, 0), ('updatedAt', 'text', 1, 0))) = 5"
+      }
+    ]
+  },
+  {
+    "id": "index.Note.Note_authorId_idx_e47547ed",
+    "label": "Create index Note_authorId_idx_e47547ed on Note",
+    "summary": "Creates index Note_authorId_idx_e47547ed on Note",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "index",
+        "name": "Note_authorId_idx_e47547ed",
+        "table": "Note"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Note_authorId_idx_e47547ed\" is missing",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "Note_authorId_idx_e47547ed"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Note_authorId_idx_e47547ed\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Note_authorId_idx_e47547ed\"",
+        "sql": "CREATE INDEX \"Note_authorId_idx_e47547ed\" ON \"Note\" (\"authorId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Note_authorId_idx_e47547ed\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "Note_authorId_idx_e47547ed"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"Note_authorId_idx_e47547ed\""
+        }
+      },
+      {
+        "description": "verify index \"Note_authorId_idx_e47547ed\" on \"Note\" covers (authorId)",
+        "sql": "SELECT EXISTS (SELECT 1 FROM pragma_index_list('Note') WHERE name = 'Note_authorId_idx_e47547ed' AND \"unique\" = 0) AND (SELECT COUNT(*) FROM pragma_index_info('Note_authorId_idx_e47547ed')) = 1 AND (SELECT COUNT(*) FROM pragma_index_info('Note_authorId_idx_e47547ed') WHERE (seqno, name) IN (VALUES (0, 'authorId'))) = 1"
+      }
+    ]
+  },
+  {
+    "id": "index.Note.Note_teamId_idx_f2b72ab3",
+    "label": "Create index Note_teamId_idx_f2b72ab3 on Note",
+    "summary": "Creates index Note_teamId_idx_f2b72ab3 on Note",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "index",
+        "name": "Note_teamId_idx_f2b72ab3",
+        "table": "Note"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Note_teamId_idx_f2b72ab3\" is missing",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "Note_teamId_idx_f2b72ab3"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Note_teamId_idx_f2b72ab3\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Note_teamId_idx_f2b72ab3\"",
+        "sql": "CREATE INDEX \"Note_teamId_idx_f2b72ab3\" ON \"Note\" (\"teamId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Note_teamId_idx_f2b72ab3\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "Note_teamId_idx_f2b72ab3"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"Note_teamId_idx_f2b72ab3\""
+        }
+      },
+      {
+        "description": "verify index \"Note_teamId_idx_f2b72ab3\" on \"Note\" covers (teamId)",
+        "sql": "SELECT EXISTS (SELECT 1 FROM pragma_index_list('Note') WHERE name = 'Note_teamId_idx_f2b72ab3' AND \"unique\" = 0) AND (SELECT COUNT(*) FROM pragma_index_info('Note_teamId_idx_f2b72ab3')) = 1 AND (SELECT COUNT(*) FROM pragma_index_info('Note_teamId_idx_f2b72ab3') WHERE (seqno, name) IN (VALUES (0, 'teamId'))) = 1"
+      }
+    ]
+  },
+  {
+    "id": "index.TeamMember.TeamMember_teamId_idx_f2b72ab3",
+    "label": "Create index TeamMember_teamId_idx_f2b72ab3 on TeamMember",
+    "summary": "Creates index TeamMember_teamId_idx_f2b72ab3 on TeamMember",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "index",
+        "name": "TeamMember_teamId_idx_f2b72ab3",
+        "table": "TeamMember"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"TeamMember_teamId_idx_f2b72ab3\" is missing",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "TeamMember_teamId_idx_f2b72ab3"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"TeamMember_teamId_idx_f2b72ab3\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"TeamMember_teamId_idx_f2b72ab3\"",
+        "sql": "CREATE INDEX \"TeamMember_teamId_idx_f2b72ab3\" ON \"TeamMember\" (\"teamId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"TeamMember_teamId_idx_f2b72ab3\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "TeamMember_teamId_idx_f2b72ab3"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"TeamMember_teamId_idx_f2b72ab3\""
+        }
+      },
+      {
+        "description": "verify index \"TeamMember_teamId_idx_f2b72ab3\" on \"TeamMember\" covers (teamId)",
+        "sql": "SELECT EXISTS (SELECT 1 FROM pragma_index_list('TeamMember') WHERE name = 'TeamMember_teamId_idx_f2b72ab3' AND \"unique\" = 0) AND (SELECT COUNT(*) FROM pragma_index_info('TeamMember_teamId_idx_f2b72ab3')) = 1 AND (SELECT COUNT(*) FROM pragma_index_info('TeamMember_teamId_idx_f2b72ab3') WHERE (seqno, name) IN (VALUES (0, 'teamId'))) = 1"
+      }
+    ]
+  },
+  {
+    "id": "index.TeamMember.TeamMember_userId_idx_a489d58a",
+    "label": "Create index TeamMember_userId_idx_a489d58a on TeamMember",
+    "summary": "Creates index TeamMember_userId_idx_a489d58a on TeamMember",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "index",
+        "name": "TeamMember_userId_idx_a489d58a",
+        "table": "TeamMember"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"TeamMember_userId_idx_a489d58a\" is missing",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "TeamMember_userId_idx_a489d58a"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"TeamMember_userId_idx_a489d58a\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"TeamMember_userId_idx_a489d58a\"",
+        "sql": "CREATE INDEX \"TeamMember_userId_idx_a489d58a\" ON \"TeamMember\" (\"userId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"TeamMember_userId_idx_a489d58a\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "TeamMember_userId_idx_a489d58a"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"TeamMember_userId_idx_a489d58a\""
+        }
+      },
+      {
+        "description": "verify index \"TeamMember_userId_idx_a489d58a\" on \"TeamMember\" covers (userId)",
+        "sql": "SELECT EXISTS (SELECT 1 FROM pragma_index_list('TeamMember') WHERE name = 'TeamMember_userId_idx_a489d58a' AND \"unique\" = 0) AND (SELECT COUNT(*) FROM pragma_index_info('TeamMember_userId_idx_a489d58a')) = 1 AND (SELECT COUNT(*) FROM pragma_index_info('TeamMember_userId_idx_a489d58a') WHERE (seqno, name) IN (VALUES (0, 'userId'))) = 1"
+      }
+    ]
+  },
+  {
+    "id": "index.TeamMember_one_owner",
+    "label": "Create index TeamMember_one_owner",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "index",
+        "name": "TeamMember_one_owner",
+        "table": "TeamMember"
+      }
+    },
+    "precheck": [
+      {
+        "description": "Check absence",
+        "sql": "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = ?1 AND name = ?2)",
+        "params": [
+          "index",
+          "TeamMember_one_owner"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "Create index TeamMember_one_owner",
+        "sql": "CREATE UNIQUE INDEX \"TeamMember_one_owner\" ON \"TeamMember\" (\"teamId\") WHERE \"role\" = 'OWNER'"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Check creation",
+        "sql": "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = ?1 AND name = ?2)",
+        "params": [
+          "index",
+          "TeamMember_one_owner"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.Note_teamId_updatedAt_id_idx",
+    "label": "Create index Note_teamId_updatedAt_id_idx",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "index",
+        "name": "Note_teamId_updatedAt_id_idx",
+        "table": "Note"
+      }
+    },
+    "precheck": [
+      {
+        "description": "Check absence",
+        "sql": "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE type = ?1 AND name = ?2)",
+        "params": [
+          "index",
+          "Note_teamId_updatedAt_id_idx"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "Create index Note_teamId_updatedAt_id_idx",
+        "sql": "CREATE INDEX \"Note_teamId_updatedAt_id_idx\" ON \"Note\" (\"teamId\", \"updatedAt\" DESC, \"id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Check creation",
+        "sql": "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = ?1 AND name = ?2)",
+        "params": [
+          "index",
+          "Note_teamId_updatedAt_id_idx"
+        ]
+      }
+    ]
+  }
+]

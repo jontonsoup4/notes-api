@@ -1,7 +1,7 @@
-import { db } from '../src/config/db';
+import { db } from '../src/config/db.js';
 import { randomUUID } from 'node:crypto';
 import { expect, test } from 'vitest';
-import { api, member, team, teams, user } from './fixtures';
+import { api, member, team, teams, user } from './fixtures.js';
 
 const bearer = { type: 'bearer' } as const;
 
@@ -125,9 +125,7 @@ test('SQLite rejects a second owner even outside the HTTP layer', async () => {
   const { id } = await team();
   const other = await user();
   await expect(
-    db.teamMember.create({
-      data: { teamId: id, userId: other.id, role: 'OWNER' },
-    }),
-  ).rejects.toMatchObject({ code: 'P2002' });
-  expect(await db.teamMember.count({ where: { teamId: id } })).toBe(1);
+    db.orm.TeamMember.create({ teamId: id, userId: other.id, role: 'OWNER' }),
+  ).rejects.toMatchObject({ sqlState: '23505' });
+  expect(await db.orm.TeamMember.where({ teamId: id }).all()).toHaveLength(1);
 });

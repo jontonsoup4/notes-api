@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
-import { db } from '../src/config/db';
-import { password } from '../src/modules/auth/auth.schema';
+import { db } from '../src/config/db.js';
+import { password } from '../src/modules/auth/auth.schema.js';
 
 async function seed() {
   if (process.env.NODE_ENV === 'production') throw new Error('Development fixtures only');
@@ -11,48 +11,43 @@ async function seed() {
     bcrypt.hash(demoPassword, 12),
   ]);
 
-  await db.$transaction(async (tx) => {
-    if (await tx.user.count()) {
+  await db.transaction(async (tx) => {
+    if (await tx.orm.User.select('id').first()) {
       console.log('Skipped fixtures because this database already contains users.');
       return;
     }
 
-    const ada = await tx.user.create({ data: { email: 'ada@example.com', passwordHash: adaHash } });
-    const ben = await tx.user.create({ data: { email: 'ben@example.com', passwordHash: benHash } });
-    const cam = await tx.user.create({ data: { email: 'cam@example.com', passwordHash: camHash } });
+    const ada = await tx.orm.User.create({ email: 'ada@example.com', passwordHash: adaHash });
+    const ben = await tx.orm.User.create({ email: 'ben@example.com', passwordHash: benHash });
+    const cam = await tx.orm.User.create({ email: 'cam@example.com', passwordHash: camHash });
 
-    await tx.team.create({
-      data: {
-        name: 'Product',
-        members: { create: [{ userId: ada.id, role: 'OWNER' }, { userId: ben.id }] },
-        notes: {
-          create: [
-            {
-              authorId: ada.id,
-              title: 'Launch meeting',
-              content: 'Review the onboarding checklist on Monday.',
-            },
-            {
-              authorId: ben.id,
-              title: 'Interview guide',
-              content: 'Ask how people recover a draft.',
-            },
-          ],
-        },
-      },
+    const product = await tx.orm.Team.create({ name: 'Product' });
+    const support = await tx.orm.Team.create({ name: 'Support' });
+    for (const [teamId, userId] of [
+      [product.id, ada.id],
+      [support.id, cam.id],
+    ] as const) {
+      await tx.orm.TeamMember.create({ teamId, userId, role: 'OWNER' });
+      await tx.orm.TeamMember.create({ teamId, userId: ben.id });
+    }
+
+    await tx.orm.Note.create({
+      teamId: product.id,
+      authorId: ada.id,
+      title: 'Launch meeting',
+      content: 'Review the onboarding checklist on Monday.',
     });
-    await tx.team.create({
-      data: {
-        name: 'Support',
-        members: { create: [{ userId: cam.id, role: 'OWNER' }, { userId: ben.id }] },
-        notes: {
-          create: {
-            authorId: cam.id,
-            title: 'Shift handoff',
-            content: 'Check the queue before opening new tickets.',
-          },
-        },
-      },
+    await tx.orm.Note.create({
+      teamId: product.id,
+      authorId: ben.id,
+      title: 'Interview guide',
+      content: 'Ask how people recover a draft.',
+    });
+    await tx.orm.Note.create({
+      teamId: support.id,
+      authorId: cam.id,
+      title: 'Shift handoff',
+      content: 'Check the queue before opening new tickets.',
     });
     console.log('Created three development users, two teams and three notes.');
   });
@@ -63,4 +58,4 @@ seed()
     console.error('Seed failed. Check migrations, NODE_ENV and DEMO_PASSWORD.');
     process.exitCode = 1;
   })
-  .finally(() => db.$disconnect());
+  .finally(() => db.close());

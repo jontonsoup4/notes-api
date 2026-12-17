@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { noteRouter } from '../notes/notes.routes';
-import * as schema from './teams.schema';
-import * as teams from './teams.service';
+import { noteRouter } from '../notes/notes.routes.js';
+import * as schema from './teams.schema.js';
+import * as teams from './teams.service.js';
 
 export const teamRouter = Router();
 

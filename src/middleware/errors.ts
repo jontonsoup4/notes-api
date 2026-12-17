@@ -1,7 +1,6 @@
 import type { ErrorRequestHandler } from 'express';
-import { Prisma } from '@prisma/client';
 import { ZodError } from 'zod';
-import { ApiError } from '../utils/errors';
+import { ApiError } from '../utils/errors.js';
 
 export const handleErrors: ErrorRequestHandler = (err: unknown, _req, res, next) => {
   if (res.headersSent) return next(err);
@@ -18,7 +17,8 @@ export const handleErrors: ErrorRequestHandler = (err: unknown, _req, res, next)
     return;
   }
 
-  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+  // Prisma maps SQLite primary key and unique violations to SQLSTATE 23505.
+  if (err instanceof Error && 'sqlState' in err && err.sqlState === '23505') {
     res.status(409).json({ error: { code: 'CONFLICT', message: 'Resource already exists' } });
     return;
   }

@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { teamParams } from '../teams/teams.schema';
-import * as schema from './notes.schema';
-import * as notes from './notes.service';
+import { teamParams } from '../teams/teams.schema.js';
+import * as schema from './notes.schema.js';
+import * as notes from './notes.service.js';
 
 export const noteRouter = Router({ mergeParams: true });
 

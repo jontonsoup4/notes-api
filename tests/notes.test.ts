@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from 'vitest';
-import { db } from '../src/config/db';
-import { api, member, team } from './fixtures';
+import { db } from '../src/config/db.js';
+import { api, member, team } from './fixtures.js';
 
 const bearer = { type: 'bearer' } as const;
 const draft = { title: 'Planning', content: 'First draft' };
@@ -59,15 +59,15 @@ test('search matches title or content and paginates by descending update time wi
     { title: 'Meeting minutes', content: 'two' },
   ];
   const ids = [randomUUID(), randomUUID(), randomUUID()].sort();
-  await db.note.createMany({
-    data: [...matching, draft].map((input, index) => ({
+  for (const [index, input] of [...matching, draft].entries()) {
+    await db.orm.Note.create({
       ...input,
       id: ids[index] ?? randomUUID(),
       teamId: id,
       authorId: owner.id,
       updatedAt: new Date(index >= 2 ? '2025-05-02' : '2025-05-01'),
-    })),
-  });
+    });
+  }
   const page = (n: number) =>
     api
       .get(notes)
@@ -155,7 +155,7 @@ test('another team owner cannot list, create, read, edit or delete across teams'
 test('a user in both teams cannot move a note ID to a different URL or leak search counts', async () => {
   const a = await team();
   const b = await team();
-  await db.teamMember.create({ data: { teamId: a.id, userId: b.owner.id } });
+  await db.orm.TeamMember.create({ teamId: a.id, userId: b.owner.id });
   const token = b.owner.token;
   const created = await api.post(a.notes).auth(token, bearer).send(draft).expect(201);
   const wrong = b.notes + '/' + created.body.data.id;

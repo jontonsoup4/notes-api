@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { teamParams } from '../teams/teams.schema';
+import { teamParams } from '../teams/teams.schema.js';
 
 export const noteParams = teamParams.extend({ noteId: z.uuid() });
 export const createNote = z.strictObject({

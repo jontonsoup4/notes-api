@@ -1,0 +1,55 @@
+// use prisma-8
+enum Role {
+  @@type("sqlite/text@1")
+  OWNER = "OWNER"
+  MEMBER = "MEMBER"
+}
+
+model User {
+  id           String             @id @onCreate(uuid())
+  email        String             @unique
+  passwordHash String
+  createdAt    DateTime           @default(now()) @onCreate(now())
+  updatedAt    temporal.UpdatedAt
+  memberships  TeamMember[]
+  notes        Note[]
+}
+
+model Team {
+  id        String             @id @onCreate(uuid())
+  name      String
+  createdAt DateTime           @default(now()) @onCreate(now())
+  updatedAt temporal.UpdatedAt
+  members   TeamMember[]
+  notes     Note[]
+}
+
+model TeamMember {
+  teamId    String
+  userId    String
+  // The migration also enforces these enum values with a CHECK.
+  role      Role               @default(MEMBER)
+  createdAt DateTime           @default(now()) @onCreate(now())
+  updatedAt temporal.UpdatedAt
+  team      Team               @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  user      User               @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([teamId, userId])
+  // The migration adds the partial unique index for one owner per team.
+  @@index([userId])
+}
+
+model Note {
+  id        String             @id @onCreate(uuid())
+  teamId    String
+  authorId  String
+  title     String
+  content   String
+  createdAt DateTime           @default(now()) @onCreate(now())
+  updatedAt temporal.UpdatedAt
+  team      Team               @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  author    User               @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  // The migration adds the descending team note index.
+  @@index([authorId])
+}

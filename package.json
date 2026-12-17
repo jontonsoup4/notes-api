@@ -2,12 +2,12 @@
   "name": "notes-api",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "A small-team collaborative notes REST service",
   "engines": {
-    "node": ">=22.14 <23"
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
   },
   "scripts": {
-    "postinstall": "prisma generate",
     "dev": "node --watch --import tsx src/server.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
@@ -17,18 +17,25 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "db:migrate": "prisma migrate deploy",
+    "db:generate": "prisma contract emit",
+    "db:migrate": "prisma db migrate",
+    "db:import": "node --import tsx prisma/import-legacy.ts",
     "db:seed": "node --import tsx prisma/seed.ts",
     "env:init": "node scripts/init-env.mjs"
   },
   "dependencies": {
-    "@prisma/client": "6.19.2",
+    "@prisma/orm-family-sql": "8.0.0-rc.28",
+    "@prisma/orm-framework": "8.0.0-rc.28",
+    "@prisma/orm-sqlite": "8.0.0-rc.28",
+    "@prisma/orm-target-sqlite": "8.0.0-rc.28",
+    "@prisma/orm-toolchain": "8.0.0-rc.28",
     "bcryptjs": "^3.0.2",
     "dotenv": "^16.6.1",
     "express": "^5.1.0",
     "express-rate-limit": "^8.2.1",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.3",
+    "temporal-polyfill": "^1.0.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -40,17 +47,11 @@
     "@vitest/coverage-v8": "^4.0.16",
     "eslint": "^10.17.0",
     "prettier": "^3.7.4",
-    "prisma": "6.19.2",
+    "prisma": "8.0.0-rc.43",
     "supertest": "^7.1.4",
     "tsx": "^4.21.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.50.0",
     "vitest": "^4.0.16"
-  },
-  "overrides": {
-    "@prisma/config": {
-      "effect": "3.22.6",
-      "deepmerge-ts": "8.0.2"
-    }
   }
 }
