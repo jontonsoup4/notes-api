@@ -1,0 +1,17 @@
+import { env } from './config/env';
+import { app } from './app';
+
+const server = app.listen(env.PORT, () => {
+  console.log('Notes API listening on port', env.PORT);
+});
+
+function shutdown() {
+  const deadline = setTimeout(() => process.exit(1), 10000);
+  deadline.unref();
+  server.close((error) => {
+    if (error) process.exitCode = 1;
+  });
+}
+
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
