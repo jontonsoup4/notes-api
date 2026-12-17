@@ -1,5 +1,7 @@
 import { Router } from 'express';
+import { ApiError } from '../../utils/errors.js';
 import { noteRouter } from '../notes/notes.routes.js';
+import { emptyTrash } from '../notes/trash.js';
 import * as schema from './teams.schema.js';
 import * as teams from './teams.service.js';
 
@@ -43,4 +45,19 @@ teamRouter.delete('/:teamId/members/:userId', async (req, res) => {
   await teams.removeMember({ teamId, userId: res.locals.user.id }, userId);
   res.sendStatus(204);
 });
+
+teamRouter.delete('/:teamId/trash', async (req, res) => {
+  const { teamId } = schema.teamParams.parse(req.params);
+  // Never silently broaden a filtered request to the entire team's trash.
+  if (
+    Object.keys(req.query).length ||
+    req.headers['transfer-encoding'] ||
+    Number(req.headers['content-length']) > 0
+  ) {
+    throw new ApiError(400, 'INVALID_REQUEST', 'Empty Trash accepts no filters or request body.');
+  }
+  await emptyTrash({ teamId, userId: res.locals.user.id });
+  res.sendStatus(204);
+});
+
 teamRouter.use('/:teamId/notes', noteRouter);

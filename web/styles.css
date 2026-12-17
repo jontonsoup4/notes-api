@@ -373,6 +373,16 @@ h1 span {
 .sidebar .input {
   height: 39px;
 }
+.trashActions {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.trashActions .danger {
+  color: #a62e27;
+  border-color: #f0cecb;
+}
 .noteList button {
   width: 100%;
   text-align: left;

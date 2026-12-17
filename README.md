@@ -1,6 +1,6 @@
 # Collaborative Notes API
 
-A local REST service for small teams. Each team has one owner, a membership list and shared plain-text notes. Members can edit each other's work and recover earlier revisions. The original author and team owner can delete and recover entire notes.
+A local REST service for small teams. Each team has one owner, a membership list and shared plain-text notes. Members can edit each other's work and recover earlier revisions. The original author and team owner can move notes to trash and recover them for up to 30 days. Only the owner can empty the team's trash early.
 
 Built with Node.js 24, strict TypeScript, Express 5, SQLite, Prisma 8, Zod, bcryptjs and signed JWTs. Vitest and Supertest exercise the HTTP API against migrated SQLite databases.
 
@@ -24,15 +24,16 @@ Before listening, the server checks file access, compares the stored Prisma `app
 
 The server listens on loopback. Stop it with Ctrl+C. To run compiled JavaScript, use `npm run build` followed by `npm start`. On SIGINT or SIGTERM the server stops accepting requests, drains connections and disconnects Prisma, with a ten-second deadline.
 
-### Test all 18 endpoints in your browser
+### Test all 19 endpoints in your browser
 
-Open [Folio at /demo/](http://127.0.0.1:3000/demo/) on the API port. Express serves a small Vite and React app on the same origin. **Use test data.** Actions change the configured database. The app stores the login token in the tab's session storage.
+Open the demo app ([/demo/](http://127.0.0.1:3000/demo/)) on the API port. Express serves a small Vite and React app on the same origin. **Use test data.** Actions change the configured database. The app stores the login token in the tab's session storage.
 
 1. Create an account to exercise registration, login and profile lookup. Alternatively, select a seeded email and enter the `DEMO_PASSWORD` used when seeding. Click the connection badge to repeat the health check or your email to reload your profile.
 2. Create a team. In **Members**, invite a second email. Copy the team ID and one-time token into **Join team** in a separate tab signed in as that user. The invitation appears only in the owner's dialog.
 3. Create a note, search for it and open it in both tabs. Save different edits in each. The second save returns `409`. Compare the latest text with your draft, choose **Keep draft for review**, merge the edits and save.
-4. Open **History** and compare the current text with a saved revision. If a teammate saves again before you confirm, the dialog refreshes and asks you to review the new version. Your draft stays open until a restore succeeds. As the author or owner, move the note to **Trash**, select it there and use **Recover**. Finally, remove the second member from **Members** as the owner.
-5. Open **API inspector** to see the last 25 requests, including method, path, status, elapsed time and JSON. Passwords, bearer credentials and invitation tokens are redacted. Note text and emails remain visible. **Endpoints** checks off each route on a successful response. Sign out and switch accounts in the same tab to cover both roles. Signing out clears request details but keeps the checklist until you clear it or reload.
+4. Open **History** and compare the current text with a saved revision. If a teammate saves again before you confirm, the dialog refreshes and asks you to review the new version. Your draft stays open until a restore succeeds. As the author or owner, move the note to **Trash**, select it there and use **Recover**.
+5. In a disposable team, trash the test note again. As the owner, open **Trash** and confirm **Empty Trash**. This permanently removes every trashed note in that team, including all revisions. Members can recover their own notes until deletion, but only owners see this button. Remove the second member from **Members** as the owner.
+6. Open **API inspector** to see the last 25 requests, including method, path, status, elapsed time and JSON. Passwords, bearer credentials and invitation tokens are redacted. Note text and emails remain visible. **Endpoints** checks off each route on a successful response. Sign out and switch accounts in the same tab to cover both roles. Signing out clears request details but keeps the checklist until you clear it or reload.
 
 `npm run dev` builds the UI once, then watches the API. After changing `web/`, run `npm run build:web` and refresh. `npm run build` includes both the backend and the demo.
 
@@ -58,7 +59,7 @@ An authorized edit can still erase useful work. I store the previous text in the
 
 ## Running the tests
 
-After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, member removal and rejoining, version bounds, unchanged saves, revision pruning, stale restore confirmations, write throttling, rollback, startup failures and all 18 endpoints through the dashboard client.
+After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, member removal and rejoining, version bounds, unchanged saves, revision pruning, stale restore confirmations, trash expiry, owner-only purging, write throttling, rollback, startup failures and all 19 endpoints through the dashboard client.
 
 For all checks, run the following from the project root.
 
@@ -74,7 +75,7 @@ Coverage measures `src` except the server entry point, which is tested in child 
 
 ## What I would change with more time
 
-1. **Define when data expires.** Trash persists indefinitely and the 100-snapshot limit has no time cutoff. Sensitive text can remain in active notes' history for current and future members. I would agree on an erasure window, add team storage quotas and share rate limits across instances before hosting.
+1. **Extend data retention controls.** Active notes retain up to 100 revisions with no time cutoff. Sensitive text can remain in history for current and future members. Before hosting, I would define an expiry window for those revisions and backups, add team storage quotas and share rate limits across instances.
 2. **Verify identities and support sign-out across devices.** Registration returns 409 for a duplicate email, which discloses registered addresses. I would verify mailbox ownership, deliver invitations directly and introduce revocable sessions. Today, signing out clears the tab's token and a copied token remains valid until expiry.
 3. **Automate checks and measure contention.** I would run the clean install, migrations, build and tests in CI. SQLite serializes writes and substring search can scan an entire team's notes. I would measure lock waits and search latency before adopting PostgreSQL or full-text indexing.
 
@@ -171,6 +172,16 @@ The history response includes `currentVersion` and `current` (title, content and
 
 To recover a deleted note, find its ID and current version in `GET /teams/:teamId/notes?deleted=true`. Use the same history and restore calls with that ID. Choose the first revision in the list to recover the last active text. Only the original author and team owner can see or recover deleted notes, and both need current membership.
 
+### Trash retention and permanent deletion
+
+A note expires 30 × 24 hours after its most recent move to trash. At that instant it disappears from trash searches and its history and restore endpoints return 404. Restoring before expiry cancels deletion. Moving the restored note to trash starts a fresh 30-day window.
+
+The server removes expired rows at startup and every hour. If the service was offline, cleanup catches up on the next start. A failed sweep logs an error and retries at the next interval. **This policy also applies to existing trash.** Recover any older notes you want to keep before starting the updated server.
+
+The team owner can send `DELETE /api/v1/teams/:teamId/trash` to empty the entire team's trash immediately. Send no body or query parameters. The operation covers all authors and pages and returns 204 even when the trash is already empty. The demo requires confirmation and disables the button while a search filter is applied.
+
+Both deletion paths remove the note and cascade to all its revisions in SQLite. The API cannot undo this. Existing backups and responses already delivered to clients are outside this cleanup.
+
 ## HTTP contract
 
 Except for `GET /health`, all paths below start with `/api/v1`. Send JSON bodies with `Content-Type: application/json`. Register first, then log in and send `Authorization: Bearer <token>` on all remaining routes. Expired tokens require a fresh login.
@@ -189,6 +200,7 @@ Registration and login share an in-memory limit of 30 requests per IP per 15 min
 | POST   | `/teams/:teamId/invitations`                               | `email` → 201 `token, expiresAt`                                  |
 | POST   | `/teams/:teamId/invitations/accept`                        | Invitation `token` → 201 membership                               |
 | DELETE | `/teams/:teamId/members/:userId`                           | 204 removes the membership                                        |
+| DELETE | `/teams/:teamId/trash`                                     | Owner only → 204 permanently empties the team's trash             |
 | POST   | `/teams/:teamId/notes`                                     | `title, content` → 201 note                                       |
 | GET    | `/teams/:teamId/notes`                                     | Optional `search, page, limit, deleted` → 200 page                |
 | GET    | `/teams/:teamId/notes/:noteId`                             | 200 note                                                          |
@@ -205,7 +217,7 @@ Public profiles contain `id, email, createdAt`. A note contains `id, title, cont
 
 **Revision history** lists prior active versions newest first. Each entry includes `noteId, version, title, content, archivedAt, archivedById`. The archive fields record when and by whom the previous text was replaced or deleted. A new note starts with empty history. Migration preserves existing notes and cannot reconstruct earlier edits.
 
-**Retention.** When saving a new snapshot, the service keeps the newest 100 for that note and prunes the rest in the same transaction. Older snapshots are permanently removed and return 404 on restore. The limit counts saved snapshots, so gaps in version numbers do not shorten the history. Existing longer histories are trimmed when the next snapshot is saved for that note. Startup and reads never prune data. Recovering from trash always counts as a change, even when the text matches.
+**Retention.** When saving a new snapshot, the service keeps the newest 100 for that note and prunes the rest in the same transaction. Older snapshots are permanently removed and return 404 on restore. The limit counts saved snapshots, so gaps in version numbers do not shorten the history. Existing longer histories are trimmed when the next snapshot is saved for that note. Startup and reads never trim the history of active notes. Recovering from trash always counts as a change, even when the text matches.
 
 Edits, deletions and restores accept a current version from 1 through 9,007,199,254,740,990 so the increment stays within JavaScript’s safe integer range. Out-of-range versions return 400. A valid but stale version on an active note returns 409. The conditional update and snapshot commit together. Restoring copies the chosen title and content into the same note, retains authorship and clears `deletedAt`. A deleted state has a version for conflict checks but adds no duplicate text to history, so revision numbers can have gaps. The restore URL identifies the historical version to read. The body identifies the current version to replace.
 
@@ -239,6 +251,7 @@ Other errors use the same envelope without `details`. Status codes include 400 f
 | View team, roster and notes            | Yes   | Yes      | 404                |
 | Create, edit or restore an active note | Yes   | Yes      | 404                |
 | Delete a note or recover it from trash | Any   | Own only | 404                |
+| Permanently empty team trash           | Yes   | 403      | 404                |
 | Invite a teammate or remove a member   | Yes   | 403      | 404                |
 | Remove the owner                       | 403   | 403      | 404                |
 

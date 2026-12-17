@@ -89,7 +89,11 @@ test('the browser client exercises every endpoint and masks credentials in the i
     body: { version: history.currentVersion },
   });
   expect(restored.data.content).toBe('First');
+  await call('trash', { ...ids, query: { version: String(restored.data.version) } });
+  await expect(call('emptyTrash', { teamId })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   session.token = owner;
+  await call('emptyTrash', { teamId });
+  expect(entries.at(-1)).toMatchObject({ status: 204, response: 'No content' });
   await call('remove', { teamId, userId });
   expect(entries.at(-1)).toMatchObject({ status: 204, response: 'No content' });
   const successful = entries.filter((entry) => entry.status >= 200 && entry.status < 300);

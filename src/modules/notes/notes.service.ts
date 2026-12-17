@@ -3,6 +3,7 @@ import type { Transaction } from '../../config/db.js';
 import { ApiError, forbidden, notFound } from '../../utils/errors.js';
 import { type TeamScope, withMembership } from '../teams/access.js';
 import type { NoteInput, NotePatch, NoteQuery, PageQuery } from './notes.schema.js';
+import { trashCutoff } from './trash.js';
 
 const historyLimit = 100;
 
@@ -14,8 +15,9 @@ export function createNote(scope: TeamScope, { title, content }: NoteInput) {
 
 export function listNotes(scope: TeamScope, { page, limit, search, deleted }: NoteQuery) {
   return withMembership(scope, async (tx, role) => {
+    const cutoff = trashCutoff();
     let notes = tx.orm.Note.where({ teamId: scope.teamId }).where((note) =>
-      deleted ? note.deletedAt.isNotNull() : note.deletedAt.isNull(),
+      deleted ? note.deletedAt.gt(cutoff) : note.deletedAt.isNull(),
     );
     if (deleted && role !== 'OWNER') notes = notes.where({ authorId: scope.userId });
     if (search) {
@@ -43,7 +45,9 @@ async function findNote(
   // Deleted notes are accessible only through history, to the owner or original author.
   if (
     note.deletedAt &&
-    (!historyRole || (historyRole !== 'OWNER' && note.authorId !== scope.userId))
+    (!historyRole ||
+      note.deletedAt <= trashCutoff() ||
+      (historyRole !== 'OWNER' && note.authorId !== scope.userId))
   ) {
     throw notFound();
   }

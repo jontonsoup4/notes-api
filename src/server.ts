@@ -2,6 +2,7 @@ import { verifyDatabase } from './config/verify-database.js';
 import { databasePath } from './config/database-path.js';
 import { db } from './config/db.js';
 import { env } from './config/env.js';
+import { startTrashCleanup } from './modules/notes/trash.js';
 import { createApp } from './app.js';
 
 async function closeDatabase() {
@@ -26,6 +27,7 @@ async function start() {
     return;
   }
 
+  let stopCleanup: ReturnType<typeof startTrashCleanup> | undefined;
   const server = createApp().listen(env.PORT, '127.0.0.1', (error) => {
     if (error) {
       console.error('Failed to start Notes API', error.message);
@@ -33,15 +35,17 @@ async function start() {
       void closeDatabase();
       return;
     }
+    stopCleanup = startTrashCleanup();
     console.log('Notes API listening on port', env.PORT);
   });
 
   function shutdown() {
     const deadline = setTimeout(() => process.exit(1), 10000);
     deadline.unref();
+    const drained = stopCleanup?.() ?? Promise.resolve();
     server.close((error) => {
       if (error) process.exitCode = 1;
-      void closeDatabase();
+      void drained.then(closeDatabase);
     });
   }
 

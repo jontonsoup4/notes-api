@@ -35,6 +35,7 @@ type Responses = {
   note: Result<Note>;
   edit: Result<Note>;
   trash: null;
+  emptyTrash: null;
   revisions: History;
   restore: Result<Note>;
 };
@@ -61,6 +62,7 @@ export const endpoints: Record<Key, [string, string, string]> = {
   create: ['POST', notes, 'Create a note'],
   edit: ['PATCH', note, 'Save an edit'],
   trash: ['DELETE', note, 'Move to trash'],
+  emptyTrash: ['DELETE', team + '/trash', 'Empty Trash as owner'],
   revisions: ['GET', note + '/revisions', 'Open history'],
   restore: ['POST', note + '/revisions/:revision/restore', 'Restore a revision'],
 };

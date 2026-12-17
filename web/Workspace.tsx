@@ -161,6 +161,20 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
     select();
     await loadList(teamId, filter);
   }
+  async function emptyTrash() {
+    if (!team || !owner || !filter.deleted || filter.search) return;
+    if (
+      !confirm(
+        `Empty the trash for “${team.name}”? This permanently deletes all trashed notes across every page and their revision history. This cannot be undone.`,
+      )
+    )
+      return;
+    await call('emptyTrash', { teamId: team.id });
+    setList(undefined);
+    setHistory(undefined);
+    if (!creating) select();
+    await loadList(team.id, { ...initial, deleted: true }, !creating);
+  }
   async function revisions(page = 1) {
     if (!teamId || !note) return;
     setHistory(await loadHistory(call, { teamId, noteId: note.id }, page));
@@ -302,6 +316,25 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
                   </button>
                 </span>
               </form>
+              {filter.deleted && (
+                <div className="trashActions">
+                  <small>Notes and their history are permanently deleted after 30 days.</small>
+                  {owner && (
+                    <>
+                      <button
+                        className="danger"
+                        disabled={!!filter.search || !list?.pagination.total}
+                        onClick={() => run(emptyTrash)}
+                      >
+                        <Trash2 /> Empty Trash
+                      </button>
+                      {filter.search && (
+                        <small>Clear the search to empty the entire team’s trash.</small>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
               <div className="noteList">
                 {list?.data.map((item) => (
                   <button
@@ -312,11 +345,18 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
                     <strong>{item.title}</strong>
                     <span>{item.content || 'Empty note'}</span>
                     <small>
-                      {timestamp(item.updatedAt)} · v{item.version}
+                      {item.deletedAt
+                        ? `Trashed ${timestamp(item.deletedAt)}`
+                        : timestamp(item.updatedAt)}{' '}
+                      · v{item.version}
                     </small>
                   </button>
                 ))}
-                {list && !list.data.length && <p>No matching notes.</p>}
+                {list && !list.data.length && (
+                  <p>
+                    {filter.deleted && !filter.search ? 'Trash is empty.' : 'No matching notes.'}
+                  </p>
+                )}
               </div>
               <Pager result={list} go={(page) => browse({ ...filter, page })} />
             </>
@@ -417,11 +457,25 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
           ) : (
             <div className="empty">
               <FolderOpen size={44} />
-              <h2>{busy ? 'Loading…' : team ? 'No notes selected' : 'Choose a team'}</h2>
+              <h2>
+                {busy
+                  ? 'Loading…'
+                  : filter.deleted
+                    ? filter.search
+                      ? 'No matching notes'
+                      : 'Trash is empty'
+                    : team
+                      ? 'No notes selected'
+                      : 'Choose a team'}
+              </h2>
               <p>
-                {team
-                  ? 'Select a note or start a new one.'
-                  : 'Create a team or join one with an invitation.'}
+                {filter.deleted
+                  ? filter.search
+                    ? 'Clear your search to see all trashed notes.'
+                    : 'Return to Notes to continue working.'
+                  : team
+                    ? 'Select a note or start a new one.'
+                    : 'Create a team or join one with an invitation.'}
               </p>
             </div>
           )}
