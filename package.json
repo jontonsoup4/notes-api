@@ -65,6 +65,9 @@
   "overrides": {
     "@mapbox/node-pre-gyp": {
       "tar": "^8.1.9"
+    },
+    "@prisma/composer-prisma-cloud@0.43.0": {
+      "tsdown": "0.23.10"
     }
   },
   "allowScripts": {
