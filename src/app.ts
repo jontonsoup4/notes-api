@@ -1,3 +1,5 @@
+import { authenticate } from './middleware/auth';
+import { teamRouter } from './modules/teams/teams.routes';
 import express from 'express';
 import helmet from 'helmet';
 import { handleErrors } from './middleware/errors';
@@ -13,6 +15,7 @@ export function createApp() {
   });
 
   app.use('/api/v1/auth', authRouter());
+  app.use('/api/v1/teams', authenticate, teamRouter);
   app.use((_req, _res, next) => next(notFound()));
   app.use(handleErrors);
   return app;
