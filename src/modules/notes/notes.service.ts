@@ -4,6 +4,8 @@ import { ApiError, forbidden, notFound } from '../../utils/errors.js';
 import { type TeamScope, withMembership } from '../teams/access.js';
 import type { NoteInput, NotePatch, NoteQuery, PageQuery } from './notes.schema.js';
 
+const historyLimit = 100;
+
 export function createNote(scope: TeamScope, { title, content }: NoteInput) {
   return withMembership(scope, (tx) =>
     tx.orm.Note.create({ teamId: scope.teamId, authorId: scope.userId, title, content }),
@@ -65,6 +67,7 @@ export function listRevisions(scope: TeamScope, id: string, { page, limit }: Pag
     return {
       data,
       currentVersion: note.version,
+      current: { title: note.title, content: note.content, deletedAt: note.deletedAt },
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   });
@@ -77,6 +80,17 @@ async function saveVersion(
   version: number,
   changes: Partial<NoteInput> & { deletedAt?: Date | null },
 ) {
+  // A stale version must still conflict, even if the text happens to match.
+  if (
+    version === note.version &&
+    !note.deletedAt &&
+    !changes.deletedAt &&
+    (changes.title ?? note.title) === note.title &&
+    (changes.content ?? note.content) === note.content
+  ) {
+    return note;
+  }
+
   const updated = await tx.orm.Note.where({ id: note.id, teamId: scope.teamId, version }).update({
     ...changes,
     version: version + 1,
@@ -97,6 +111,20 @@ async function saveVersion(
       content: note.content,
       archivedById: scope.userId,
     });
+    if (version > historyLimit) {
+      // Deleted states leave gaps, so count snapshots rather than subtracting versions.
+      const [expired] = await tx.orm.NoteRevision.where({ noteId: note.id })
+        .select('version')
+        .orderBy((revision) => revision.version.desc())
+        .offset(historyLimit)
+        .limit(1)
+        .all();
+      if (expired) {
+        await tx.orm.NoteRevision.where({ noteId: note.id })
+          .where((revision) => revision.version.lte(expired.version))
+          .deleteAndCount();
+      }
+    }
   }
   return updated;
 }

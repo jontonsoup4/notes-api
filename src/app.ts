@@ -1,4 +1,5 @@
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { authenticate } from './middleware/auth.js';
 import { handleErrors } from './middleware/errors.js';
@@ -20,7 +21,16 @@ export function createApp(demoRoot = 'dist/demo') {
   });
 
   app.use('/api/v1/auth', authRouter());
-  app.use('/api/v1/teams', authenticate, teamRouter);
+  const writes = rateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    skip: (req) => ['GET', 'HEAD', 'OPTIONS'].includes(req.method),
+    keyGenerator: (_req, res) => res.locals.user.id,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: { code: 'RATE_LIMITED', message: 'Too many writes. Try again shortly.' } },
+  });
+  app.use('/api/v1/teams', authenticate, writes, teamRouter);
   app.use((_req, _res, next) => next(notFound()));
   app.use(handleErrors);
   return app;

@@ -1,4 +1,4 @@
-import { access, constants } from 'node:fs/promises';
+import { verifyDatabase } from './config/verify-database.js';
 import { databasePath } from './config/database-path.js';
 import { db } from './config/db.js';
 import { env } from './config/env.js';
@@ -15,9 +15,7 @@ async function closeDatabase() {
 
 async function start() {
   try {
-    // Avoid creating an empty file on a mistyped URL. The first query also
-    // makes Prisma check the database signature against the compiled contract.
-    await access(databasePath(env.DATABASE_URL), constants.R_OK | constants.W_OK);
+    await verifyDatabase(databasePath(env.DATABASE_URL));
     await db.orm.Note.select('version', 'deletedAt').first();
   } catch {
     console.error(

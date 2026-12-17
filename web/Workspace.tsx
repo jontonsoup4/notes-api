@@ -25,6 +25,7 @@ import {
   type History,
   type Invite,
 } from './api';
+import { loadHistory, restoreFromHistory } from './history';
 import { Modal, Pager, CopyValue, timestamp } from './Controls';
 
 type Props = {
@@ -54,7 +55,7 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
   const [conflict, setConflict] = useState<Note>();
   const [panel, setPanel] = useState<Panel>();
   const [invite, setInvite] = useState<Invite>();
-  const [history, setHistory] = useState<History>();
+  const [history, setHistory] = useState<History & { refreshed?: boolean }>();
   const teamId = team?.id;
   const owner = members.some((m) => m.user.id === user.id && m.role === 'OWNER');
   const byline = (id: string) =>
@@ -161,31 +162,26 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
     await loadList(teamId, filter);
   }
   async function revisions(page = 1) {
-    if (!note) return;
-    setHistory(
-      await call('revisions', {
-        teamId,
-        noteId: note.id,
-        query: { page: String(page), limit: '5' },
-      }),
-    );
+    if (!teamId || !note) return;
+    setHistory(await loadHistory(call, { teamId, noteId: note.id }, page));
     show('history');
   }
   async function restore(revision: number) {
-    if (
-      !teamId ||
-      !note ||
-      !confirm('Restore version ' + revision + '? Any unsaved draft will be discarded.')
-    )
-      return;
-    const result = await call('restore', {
-      teamId,
-      noteId: note.id,
+    if (!teamId || !note || !history) return;
+    const result = await restoreFromHistory(
+      call,
+      { teamId, noteId: note.id },
+      history,
       revision,
-      body: { version: note.version },
-    });
+      confirm,
+    );
+    if (!result) return;
+    if (result.kind === 'changed') {
+      setHistory({ ...result.history, refreshed: true });
+      return;
+    }
     show();
-    select(result.data);
+    select(result.note);
     await loadList(teamId, initial, false);
   }
   async function teamAction(data: FormData) {
@@ -433,12 +429,13 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
       </fieldset>
       {panel && (
         <Modal
+          key={panel === 'history' ? history?.currentVersion : panel}
           title={
             {
               members: 'Team members',
               team: 'Create team',
               join: 'Join team',
-              history: note?.deletedAt ? 'Recover note' : 'Revision history',
+              history: history?.current.deletedAt ? 'Recover note' : 'Revision history',
             }[panel]
           }
           busy={busy}
@@ -447,7 +444,30 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
           {notice}
           {panel === 'history' && history ? (
             <>
-              <p>Current version {history.currentVersion} · Earlier versions</p>
+              {history.refreshed ? (
+                <div role="alert" className="error">
+                  The note changed. Nothing was restored. Review the latest version and choose
+                  again.
+                </div>
+              ) : (
+                history.currentVersion !== note?.version && (
+                  <p role="status">
+                    Your editor is out of date. Review the latest version below before restoring.
+                  </p>
+                )
+              )}
+              <article>
+                <strong>
+                  Current version {history.currentVersion}
+                  {history.current.deletedAt ? ' · In trash' : ''}
+                </strong>
+                <pre>
+                  {history.current.title}
+                  {'\n'}
+                  {history.current.content}
+                </pre>
+              </article>
+              <p>Earlier versions · Up to 100 saved snapshots</p>
               {!history.data.length && <p>No previous versions yet.</p>}
               {history.data.map((item) => (
                 <article key={item.version}>

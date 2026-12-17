@@ -162,3 +162,85 @@ test('edit, delete and restore reject unsafe increments without changing the not
   await api.get(url).auth(owner.token, bearer).expect(200, edited.body);
   await api.get(history).auth(owner.token, bearer).expect(200, before.body);
 });
+
+test('unchanged edits and active restores preserve timestamps and history while stale saves conflict', async () => {
+  const { url, history, restore, author, note } = await setup();
+  const patch = (body: object) => api.patch(url).auth(author.token, bearer).send(body);
+  for (const fields of [{ title: '  Plan  ' }, { content: draft.content }, draft]) {
+    await patch({ version: 1, ...fields }).expect(200, { data: note });
+  }
+  expect((await api.get(history).auth(author.token, bearer)).body.data).toEqual([]);
+  await patch({ version: 1, content: '' }).expect(200);
+  const original = await restore(author.token, 1, 2).expect(200);
+  const before = await api.get(history).auth(author.token, bearer).expect(200);
+  await restore(author.token, 1, 3).expect(200, original.body);
+  await patch({ version: 1, ...draft }).expect(409);
+  await restore(author.token, 1, 2).expect(409);
+  await api.get(history).auth(author.token, bearer).expect(200, before.body);
+});
+
+test('keeps the newest 100 snapshots per note across deletion gaps and restores', async () => {
+  const { url, history, restore, author, notes } = await setup();
+  const other = await api.post(notes).auth(author.token, bearer).send(draft).expect(201);
+  const otherUrl = notes + '/' + other.body.data.id;
+  await api
+    .patch(otherUrl)
+    .auth(author.token, bearer)
+    .send({ version: 1, title: 'Separate' })
+    .expect(200);
+  await api.delete(url).query({ version: 1 }).auth(author.token, bearer).expect(204);
+  await restore(author.token, 1, 2).expect(200);
+  for (let version = 3; version <= 101; version++) {
+    await api
+      .patch(url)
+      .auth(author.token, bearer)
+      .send({ version, title: 'Draft ' + version })
+      .expect(200);
+  }
+  const list = async () =>
+    (await api.get(history).query({ limit: 100 }).auth(author.token, bearer).expect(200)).body;
+  const full = await list();
+  expect(full.data).toHaveLength(100);
+  expect(full.data.at(-1).version).toBe(1);
+  // The oldest snapshot can still be used as the source of the write that expires it.
+  await restore(author.token, 1, 102).expect(200);
+  const trimmed = await list();
+  expect(trimmed.pagination.total).toBe(100);
+  expect(trimmed.data[0].version).toBe(102);
+  expect(trimmed.data.at(-1).version).toBe(3);
+  await restore(author.token, 1, 103).expect(404);
+  await api.delete(url).query({ version: 103 }).auth(author.token, bearer).expect(204);
+  const deleted = await list();
+  expect(deleted.pagination.total).toBe(100);
+  expect(deleted.current.deletedAt).toEqual(expect.any(String));
+  expect(deleted.data[0]).toMatchObject({ ...draft, version: 103 });
+  await restore(author.token, 103, 104).expect(200);
+  expect((await list()).data).toEqual(deleted.data);
+  const separate = await api
+    .get(otherUrl + '/revisions')
+    .auth(author.token, bearer)
+    .expect(200);
+  expect(separate.body.data).toHaveLength(1);
+});
+
+test('write throttling is per user across teams and leaves reads available', async () => {
+  const { url, history, author, owner } = await setup();
+  // Creating the note used the first request in this user's window.
+  for (let i = 1; i < 120; i++) {
+    await api
+      .patch(url)
+      .auth(author.token, bearer)
+      .send({ version: 1, title: draft.title })
+      .expect(200);
+  }
+  const limited = await api
+    .post('/api/v1/teams')
+    .auth(author.token, bearer)
+    .send({ name: 'Another' })
+    .expect(429)
+    .expect('Retry-After', /\d+/);
+  expect(limited.body.error.code).toBe('RATE_LIMITED');
+  await api.delete(url).auth(author.token, bearer).query({ version: 1 }).expect(429);
+  await api.get(history).auth(author.token, bearer).expect(200);
+  await api.patch(url).auth(owner.token, bearer).send({ version: 1, title: 'Allowed' }).expect(200);
+});

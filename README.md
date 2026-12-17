@@ -18,7 +18,11 @@ npm run dev
 
 For the API alone, replace `npm run dev` with `npm run dev:api`. You can skip the seed if you plan to register your own accounts.
 
-Open a second terminal and run `curl -fsS http://127.0.0.1:3000/health`. Expect `{"data":{"status":"ok"}}`. The server checks database access and the Prisma contract before listening. If startup fails, check `DATABASE_URL`, file permissions and `npm run db:migrate`. After startup, `/health` reports process liveness only. The server listens on loopback. Stop it with Ctrl+C. To run compiled JavaScript, use `npm run build` followed by `npm start`. On SIGINT or SIGTERM the server stops accepting requests, drains connections and disconnects Prisma, with a ten-second deadline.
+Open a second terminal and run `curl -fsS http://127.0.0.1:3000/health`. Expect `{"data":{"status":"ok"}}`. After startup, `/health` reports process liveness only.
+
+Before listening, the server checks file access, compares the stored Prisma `app` storage and profile hashes with the generated contract, verifies every expected table and column name, and runs a Prisma query. A missing or incompatible signature stops startup. Check `DATABASE_URL` and file permissions, apply pending migrations with `npm run db:migrate` and use `npx prisma db verify` for a deeper schema check.
+
+The server listens on loopback. Stop it with Ctrl+C. To run compiled JavaScript, use `npm run build` followed by `npm start`. On SIGINT or SIGTERM the server stops accepting requests, drains connections and disconnects Prisma, with a ten-second deadline.
 
 ### Test all 18 endpoints in your browser
 
@@ -27,7 +31,7 @@ Open [Folio at /demo/](http://127.0.0.1:3000/demo/) on the API port. Express ser
 1. Create an account to exercise registration, login and profile lookup. Alternatively, select a seeded email and enter the `DEMO_PASSWORD` used when seeding. Click the connection badge to repeat the health check or your email to reload your profile.
 2. Create a team. In **Members**, invite a second email. Copy the team ID and one-time token into **Join team** in a separate tab signed in as that user. The invitation appears only in the owner's dialog.
 3. Create a note, search for it and open it in both tabs. Save different edits in each. The second save returns `409`. Compare the latest text with your draft, choose **Keep draft for review**, merge the edits and save.
-4. Open **History** to restore an earlier revision. As the author or owner, move the note to **Trash**, select it there and use **Recover**. Finally, remove the second member from **Members** as the owner.
+4. Open **History** and compare the current text with a saved revision. If a teammate saves again before you confirm, the dialog refreshes and asks you to review the new version. Your draft stays open until a restore succeeds. As the author or owner, move the note to **Trash**, select it there and use **Recover**. Finally, remove the second member from **Members** as the owner.
 5. Open **API inspector** to see the last 25 requests, including method, path, status, elapsed time and JSON. Passwords, bearer credentials and invitation tokens are redacted. Note text and emails remain visible. **Endpoints** checks off each route on a successful response. Sign out and switch accounts in the same tab to cover both roles. Signing out clears request details but keeps the checklist until you clear it or reload.
 
 `npm run dev` builds the UI once, then watches the API. After changing `web/`, run `npm run build:web` and refresh. `npm run build` includes both the backend and the demo.
@@ -48,13 +52,13 @@ Anyone can register an email label here. I require a separate one-time invitatio
 
 ### 3. Concurrent editing and recovery
 
-Two teammates can open the same note at once. Each write checks the version in the database update. The first save wins and the other editor gets a conflict so they can merge their draft. This adds a step for clients but prevents silent overwrites.
+Two teammates can open the same note at once. Each change checks the version in the database update. The first save wins and the other editor gets a conflict so they can merge their draft. This adds a step for clients but prevents silent overwrites.
 
-An authorized edit can still erase useful work. I store the previous text in the same transaction as the change. Full snapshots make restoration a single lookup and let the database roll back an edit if archiving fails. The cost is an extra write and storage proportional to the size of each saved note.
+An authorized edit can still erase useful work. I store the previous text in the same transaction as the change. Full snapshots make restoration a single lookup and let the database roll back an edit if archiving fails. I keep the newest 100 snapshots per note to bound storage while preserving recent edits. This costs an extra write per change and trades older history for a predictable limit.
 
 ## Running the tests
 
-After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, member removal and rejoining, version bounds, rollback, startup failures and all 18 endpoints through the dashboard client.
+After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, member removal and rejoining, version bounds, unchanged saves, revision pruning, stale restore confirmations, write throttling, rollback, startup failures and all 18 endpoints through the dashboard client.
 
 For all checks, run the following from the project root.
 
@@ -70,7 +74,7 @@ Coverage measures `src` except the server entry point, which is tested in child 
 
 ## What I would change with more time
 
-1. **Set a retention policy first.** Trash and revisions currently persist indefinitely. Removing sensitive text leaves it in history for current and future members. I would agree on an erasure window, add storage quotas and limit write rates before hosting.
+1. **Define when data expires.** Trash persists indefinitely and the 100-snapshot limit has no time cutoff. Sensitive text can remain in active notes' history for current and future members. I would agree on an erasure window, add team storage quotas and share rate limits across instances before hosting.
 2. **Verify identities and support sign-out across devices.** Registration returns 409 for a duplicate email, which discloses registered addresses. I would verify mailbox ownership, deliver invitations directly and introduce revocable sessions. Today, signing out clears the tab's token and a copied token remains valid until expiry.
 3. **Automate checks and measure contention.** I would run the clean install, migrations, build and tests in CI. SQLite serializes writes and substring search can scan an entire team's notes. I would measure lock waits and search latency before adopting PostgreSQL or full-text indexing.
 
@@ -149,7 +153,7 @@ edited=$(curl -fsS -X PATCH "$url" -H "$member_header" -H "$json" -d "$patch" | 
 jq '{title, content, version}' <<<"$edited"
 ```
 
-The database checks the team, note ID and version in the write itself. Each successful edit increments the version, even for a single-field change. If two clients submit the same version, only one can save. A stale edit, delete or restore on an active note returns `409 VERSION_CONFLICT`. Fetch the note again, reconcile your draft with the latest text and submit the merged change with the new version. Blindly retrying with a newer number could overwrite the other editor's work.
+The database checks the team, note ID and version in the write itself. A change to either field increments the version. A PATCH that leaves the trimmed title and exact content unchanged returns 200 with the existing note, timestamp and version. Restoring identical text to an active note behaves the same way. Both still require the current version. If two clients submit different edits against the same version, only one can save. A stale edit, delete or restore on an active note returns `409 VERSION_CONFLICT`. Fetch the note again, reconcile your draft with the latest text and submit the merged change with the new version. Blindly retrying with a newer number could overwrite the other editor's work.
 
 ### Recover a previous version
 
@@ -157,37 +161,41 @@ Continue the example above. The first edit saved the original title and content 
 
 ```bash
 history=$(curl -fsS "$url/revisions" -H "$member_header")
-jq '.data' <<<"$history"
+jq '{currentVersion, current, data}' <<<"$history"
 restore=$(jq -c '{version:.currentVersion}' <<<"$history")
 curl -fsS -X POST "$url/revisions/1/restore" -H "$member_header" -H "$json" \
   -d "$restore" | jq '.data | {title, content, version}'
 ```
 
+The history response includes `currentVersion` and `current` (title, content and deletion timestamp) from the same transaction as the revision list. Review that text before confirming a restore. On a 409, reload history and confirm again. The demo never retries a write automatically.
+
 To recover a deleted note, find its ID and current version in `GET /teams/:teamId/notes?deleted=true`. Use the same history and restore calls with that ID. Choose the first revision in the list to recover the last active text. Only the original author and team owner can see or recover deleted notes, and both need current membership.
 
 ## HTTP contract
 
-Except for `GET /health`, all paths below start with `/api/v1`. Send JSON bodies with `Content-Type: application/json`. Register first, then log in and send `Authorization: Bearer <token>` on all remaining routes. Expired tokens require a fresh login. Registration and login share an in-memory limit of 30 requests per IP per 15 minutes. All `/api/v1` responses carry `Cache-Control: no-store`, including errors.
+Except for `GET /health`, all paths below start with `/api/v1`. Send JSON bodies with `Content-Type: application/json`. Register first, then log in and send `Authorization: Bearer <token>` on all remaining routes. Expired tokens require a fresh login.
 
-| Method | Path                                                       | Input and successful result                                         |
-| ------ | ---------------------------------------------------------- | ------------------------------------------------------------------- |
-| POST   | `/auth/register`                                           | `email, password` → 201 public profile                              |
-| POST   | `/auth/login`                                              | `email, password` → 200 `token, expiresIn` in seconds               |
-| GET    | `/auth/me`                                                 | 200 public profile                                                  |
-| POST   | `/teams`                                                   | `name` → 201 team with creator enrolled as owner                    |
-| GET    | `/teams`                                                   | 200 joined teams                                                    |
-| GET    | `/teams/:teamId`                                           | 200 team                                                            |
-| GET    | `/teams/:teamId/members`                                   | 200 memberships with role, join date and public user                |
-| POST   | `/teams/:teamId/invitations`                               | `email` → 201 `token, expiresAt`                                    |
-| POST   | `/teams/:teamId/invitations/accept`                        | Invitation `token` → 201 membership                                 |
-| DELETE | `/teams/:teamId/members/:userId`                           | 204 removes the membership                                          |
-| POST   | `/teams/:teamId/notes`                                     | `title, content` → 201 note                                         |
-| GET    | `/teams/:teamId/notes`                                     | Optional `search, page, limit, deleted` → 200 page                  |
-| GET    | `/teams/:teamId/notes/:noteId`                             | 200 note                                                            |
-| PATCH  | `/teams/:teamId/notes/:noteId`                             | `version` and at least one of `title, content` → 200 updated note   |
-| DELETE | `/teams/:teamId/notes/:noteId`                             | Required `?version=N` → 204 moves the note to trash                 |
-| GET    | `/teams/:teamId/notes/:noteId/revisions`                   | Optional `page, limit` → 200 previous versions and `currentVersion` |
-| POST   | `/teams/:teamId/notes/:noteId/revisions/:revision/restore` | Current `version` in JSON → 200 restored note                       |
+Registration and login share an in-memory limit of 30 requests per IP per 15 minutes. Authenticated team and note writes share a separate limit of 120 attempts per user per minute across all teams, including unchanged and rejected writes that reach the limiter. Reads remain available. A 429 includes `Retry-After` in seconds. Both counters reset on process restart. All `/api/v1` responses carry `Cache-Control: no-store`, including errors.
+
+| Method | Path                                                       | Input and successful result                                       |
+| ------ | ---------------------------------------------------------- | ----------------------------------------------------------------- |
+| POST   | `/auth/register`                                           | `email, password` → 201 public profile                            |
+| POST   | `/auth/login`                                              | `email, password` → 200 `token, expiresIn` in seconds             |
+| GET    | `/auth/me`                                                 | 200 public profile                                                |
+| POST   | `/teams`                                                   | `name` → 201 team with creator enrolled as owner                  |
+| GET    | `/teams`                                                   | 200 joined teams                                                  |
+| GET    | `/teams/:teamId`                                           | 200 team                                                          |
+| GET    | `/teams/:teamId/members`                                   | 200 memberships with role, join date and public user              |
+| POST   | `/teams/:teamId/invitations`                               | `email` → 201 `token, expiresAt`                                  |
+| POST   | `/teams/:teamId/invitations/accept`                        | Invitation `token` → 201 membership                               |
+| DELETE | `/teams/:teamId/members/:userId`                           | 204 removes the membership                                        |
+| POST   | `/teams/:teamId/notes`                                     | `title, content` → 201 note                                       |
+| GET    | `/teams/:teamId/notes`                                     | Optional `search, page, limit, deleted` → 200 page                |
+| GET    | `/teams/:teamId/notes/:noteId`                             | 200 note                                                          |
+| PATCH  | `/teams/:teamId/notes/:noteId`                             | `version` and at least one of `title, content` → 200 updated note |
+| DELETE | `/teams/:teamId/notes/:noteId`                             | Required `?version=N` → 204 moves the note to trash               |
+| GET    | `/teams/:teamId/notes/:noteId/revisions`                   | Optional `page, limit` → 200 history, `currentVersion`, `current` |
+| POST   | `/teams/:teamId/notes/:noteId/revisions/:revision/restore` | Current `version` in JSON → 200 restored note                     |
 
 Public profiles contain `id, email, createdAt`. A note contains `id, title, content, teamId, authorId, version, createdAt, updatedAt, deletedAt`. Dates are UTC ISO timestamps. Team, user and note IDs are UUIDs. Revision numbers are positive integers. The API assigns IDs, roles, authors and timestamps. Unknown body fields and empty patches fail validation.
 
@@ -196,6 +204,8 @@ Public profiles contain `id, email, createdAt`. A note contains `id, title, cont
 - Search accepts 1–200 trimmed characters. Prisma uses SQLite `LIKE` on title or content with ASCII case folding. `%` and `_` act as pattern wildcards. Results sort by `updatedAt DESC, id ASC`. Pages start at 1 and run up to 1,000,000. Limit defaults to 20 and ranges from 1 to 100. The note list defaults to `deleted=false`. Set `deleted=true` to search only accessible deleted notes. Ordinary note reads, edits and deletes return 404 for deleted notes.
 
 **Revision history** lists prior active versions newest first. Each entry includes `noteId, version, title, content, archivedAt, archivedById`. The archive fields record when and by whom the previous text was replaced or deleted. A new note starts with empty history. Migration preserves existing notes and cannot reconstruct earlier edits.
+
+**Retention.** When saving a new snapshot, the service keeps the newest 100 for that note and prunes the rest in the same transaction. Older snapshots are permanently removed and return 404 on restore. The limit counts saved snapshots, so gaps in version numbers do not shorten the history. Existing longer histories are trimmed when the next snapshot is saved for that note. Startup and reads never prune data. Recovering from trash always counts as a change, even when the text matches.
 
 Edits, deletions and restores accept a current version from 1 through 9,007,199,254,740,990 so the increment stays within JavaScript’s safe integer range. Out-of-range versions return 400. A valid but stale version on an active note returns 409. The conditional update and snapshot commit together. Restoring copies the chosen title and content into the same note, retains authorship and clears `deletedAt`. A deleted state has a version for conflict checks but adds no duplicate text to history, so revision numbers can have gaps. The restore URL identifies the historical version to read. The body identifies the current version to replace.
 
