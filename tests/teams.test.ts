@@ -1,0 +1,121 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from 'vitest';
+import { api, member, team, teams, user } from './fixtures';
+
+const bearer = { type: 'bearer' } as const;
+
+test('creator is the sole owner and only joined teams appear in the index', async () => {
+  const creator = await user();
+  await team();
+  const { body } = await api
+    .post(teams)
+    .auth(creator.token, bearer)
+    .send({ name: '  Research  ' })
+    .expect(201);
+  const path = teams + '/' + body.data.id;
+  expect(body.data.name).toBe('Research');
+  await api.get(path).auth(creator.token, bearer).expect(200, body);
+  await api
+    .get(teams)
+    .auth(creator.token, bearer)
+    .expect(200, { data: [body.data] });
+  const members = await api
+    .get(path + '/members')
+    .auth(creator.token, bearer)
+    .expect(200);
+  expect(members.body.data).toEqual([
+    {
+      role: 'OWNER',
+      createdAt: expect.any(String),
+      user: { id: creator.id, email: creator.email, createdAt: expect.any(String) },
+    },
+  ]);
+});
+
+test('owner adds a registered email exactly once and can remove the member', async () => {
+  const { owner, members, path } = await team();
+  const candidate = await user();
+  const body = { email: candidate.email.toUpperCase() };
+  const added = await api.post(members).auth(owner.token, bearer).send(body).expect(201);
+  expect(added.body.data.role).toBe('MEMBER');
+  expect(added.body.data.user.id).toBe(candidate.id);
+  expect(added.text).not.toContain('passwordHash');
+  await api.post(members).auth(owner.token, bearer).send(body).expect(409);
+  await api.get(path).auth(candidate.token, bearer).expect(200);
+  const list = await api.get(members).auth(candidate.token, bearer).expect(200);
+  expect(list.body.data).toHaveLength(2);
+  await api
+    .delete(members + '/' + candidate.id)
+    .auth(owner.token, bearer)
+    .expect(204, '');
+  await api.get(path).auth(candidate.token, bearer).expect(404);
+  await api.get(teams).auth(candidate.token, bearer).expect(200, { data: [] });
+  await api
+    .delete(members + '/' + candidate.id)
+    .auth(owner.token, bearer)
+    .expect(404);
+});
+
+test('a member cannot add or remove anyone, including themselves', async () => {
+  const { id, members, owner } = await team();
+  const actor = await member(id);
+  await api.post(members).auth(actor.token, bearer).send({ email: 'any@example.com' }).expect(403);
+  for (const target of [actor, owner]) {
+    await api
+      .delete(members + '/' + target.id)
+      .auth(actor.token, bearer)
+      .expect(403);
+  }
+});
+
+test('owner cannot remove themselves or add an unknown account', async () => {
+  const { owner, members } = await team();
+  await api
+    .delete(members + '/' + owner.id)
+    .auth(owner.token, bearer)
+    .expect(403);
+  await api
+    .post(members)
+    .auth(owner.token, bearer)
+    .send({ email: 'missing@example.com' })
+    .expect(404);
+});
+
+test('outsiders get the same response for absent and inaccessible teams', async () => {
+  const { path, members, owner } = await team();
+  const outsider = await user();
+  const missing = await api
+    .get(teams + '/' + randomUUID())
+    .auth(outsider.token, bearer)
+    .expect(404);
+  await api.get(path).auth(outsider.token, bearer).expect(404, missing.body);
+  await api.get(members).auth(outsider.token, bearer).expect(404, missing.body);
+  await api
+    .post(members)
+    .auth(outsider.token, bearer)
+    .send({ email: outsider.email })
+    .expect(404, missing.body);
+  await api
+    .delete(members + '/' + owner.id)
+    .auth(outsider.token, bearer)
+    .expect(404, missing.body);
+});
+
+test('rejects invalid names, role injection and malformed IDs', async () => {
+  const { owner, members } = await team();
+  await api.get(teams).expect(401);
+  await api.post(teams).auth(owner.token, bearer).send({ name: '  ' }).expect(400);
+  await api
+    .get(teams + '/invalid')
+    .auth(owner.token, bearer)
+    .expect(400);
+  await api
+    .post(members)
+    .auth(owner.token, bearer)
+    .send({ email: owner.email, role: 'OWNER' })
+    .expect(400);
+  await api
+    .delete(members + '/bad-id')
+    .auth(owner.token, bearer)
+    .expect(400);
+});
