@@ -24,10 +24,17 @@ teamRouter.get('/:teamId/members', async (req, res) => {
   res.json({ data: await teams.listMembers({ teamId, userId: res.locals.user.id }) });
 });
 
-teamRouter.post('/:teamId/members', async (req, res) => {
+teamRouter.post('/:teamId/invitations', async (req, res) => {
   const { teamId } = schema.teamParams.parse(req.params);
-  const { email } = schema.addMember.parse(req.body);
-  const member = await teams.addMember({ teamId, userId: res.locals.user.id }, email);
+  const { email } = schema.inviteMember.parse(req.body);
+  const invitation = await teams.inviteMember({ teamId, userId: res.locals.user.id }, email);
+  res.set('Cache-Control', 'no-store').status(201).json({ data: invitation });
+});
+
+teamRouter.post('/:teamId/invitations/accept', async (req, res) => {
+  const { teamId } = schema.teamParams.parse(req.params);
+  const { token } = schema.acceptInvitation.parse(req.body);
+  const member = await teams.acceptInvitation(teamId, res.locals.user, token);
   res.status(201).json({ data: member });
 });
 

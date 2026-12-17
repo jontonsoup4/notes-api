@@ -4,6 +4,10 @@
   "target": "sqlite",
   "profileHash": "357fbac0a0cecb0c2788ca86b5b7cbba92d4ecb7ea5d11531a4492675188cd2b",
   "roots": {
+    "Invitation": {
+      "model": "Invitation",
+      "namespace": "__unbound__"
+    },
     "Note": {
       "model": "Note",
       "namespace": "__unbound__"
@@ -40,6 +44,74 @@
           }
         },
         "models": {
+          "Invitation": {
+            "fields": {
+              "email": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "expiresAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/datetime@1",
+                  "kind": "scalar"
+                }
+              },
+              "teamId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "tokenHash": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/text@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "team": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "teamId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Team",
+                  "namespace": "__unbound__"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "email": {
+                  "column": "email"
+                },
+                "expiresAt": {
+                  "column": "expiresAt"
+                },
+                "teamId": {
+                  "column": "teamId"
+                },
+                "tokenHash": {
+                  "column": "tokenHash"
+                }
+              },
+              "namespaceId": "__unbound__",
+              "table": "Invitation"
+            }
+          },
           "Note": {
             "fields": {
               "authorId": {
@@ -186,6 +258,21 @@
               }
             },
             "relations": {
+              "invitations": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "teamId"
+                  ]
+                },
+                "to": {
+                  "model": "Invitation",
+                  "namespace": "__unbound__"
+                }
+              },
               "members": {
                 "cardinality": "1:N",
                 "on": {
@@ -437,6 +524,70 @@
       "__unbound__": {
         "entries": {
           "table": {
+            "Invitation": {
+              "columns": {
+                "email": {
+                  "codecId": "sqlite/text@1",
+                  "dataType": "sqlite/text",
+                  "nullable": false
+                },
+                "expiresAt": {
+                  "codecId": "sqlite/datetime@1",
+                  "dataType": "sqlite/datetime",
+                  "nullable": false
+                },
+                "teamId": {
+                  "codecId": "sqlite/text@1",
+                  "dataType": "sqlite/text",
+                  "nullable": false
+                },
+                "tokenHash": {
+                  "codecId": "sqlite/text@1",
+                  "dataType": "sqlite/text",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "Invitation_teamId_idx_f2b72ab3"
+                  },
+                  "onDelete": "cascade",
+                  "onUpdate": "cascade",
+                  "source": {
+                    "columns": [
+                      "teamId"
+                    ],
+                    "namespaceId": "__unbound__",
+                    "tableName": "Invitation"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "__unbound__",
+                    "tableName": "Team"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "teamId"
+                  ],
+                  "name": "Invitation_teamId_idx_f2b72ab3",
+                  "prefix": "Invitation_teamId_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "teamId",
+                  "email"
+                ]
+              },
+              "uniques": []
+            },
             "Note": {
               "columns": {
                 "authorId": {
@@ -757,7 +908,7 @@
         "id": "__unbound__"
       }
     },
-    "storageHash": "80ae6ae77278a3564ef079fc7ea575ea4f6ceed9d5c52abee8b43e339c06972f"
+    "storageHash": "c73712d545e4e78bafe8a63738ca3f239bb8613f9d4d28315696588d11d88f4a"
   },
   "execution": {
     "executionHash": "21253c28543bb2740597a8517e1ff1a1837fb97d9e0e99abd3717ade92a4b9d0",

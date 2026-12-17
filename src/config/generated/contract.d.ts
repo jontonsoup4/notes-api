@@ -16,7 +16,7 @@ import type {
 } from '@prisma/orm-sqlite/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'80ae6ae77278a3564ef079fc7ea575ea4f6ceed9d5c52abee8b43e339c06972f'>;
+  StorageHashBase<'c73712d545e4e78bafe8a63738ca3f239bb8613f9d4d28315696588d11d88f4a'>;
 export type ExecutionHash =
   ExecutionHashBase<'21253c28543bb2740597a8517e1ff1a1837fb97d9e0e99abd3717ade92a4b9d0'>;
 export type ProfileHash =
@@ -227,6 +227,14 @@ export type StorageColumnInputTypes = ColumnTypesFromStorage<
 >;
 
 export namespace Models {
+  export type Invitation = {
+    email: FieldOutputTypes['__unbound__']['Invitation']['email'];
+    expiresAt: FieldOutputTypes['__unbound__']['Invitation']['expiresAt'];
+    teamId: FieldOutputTypes['__unbound__']['Invitation']['teamId'];
+    tokenHash: FieldOutputTypes['__unbound__']['Invitation']['tokenHash'];
+    team: Team;
+    readonly [RelationKeys]?: 'team';
+  };
   export type Note = {
     authorId: FieldOutputTypes['__unbound__']['Note']['authorId'];
     content: FieldOutputTypes['__unbound__']['Note']['content'];
@@ -244,9 +252,10 @@ export namespace Models {
     id: FieldOutputTypes['__unbound__']['Team']['id'];
     name: FieldOutputTypes['__unbound__']['Team']['name'];
     updatedAt: FieldOutputTypes['__unbound__']['Team']['updatedAt'];
+    invitations: Invitation[];
     members: TeamMember[];
     notes: Note[];
-    readonly [RelationKeys]?: 'members' | 'notes';
+    readonly [RelationKeys]?: 'invitations' | 'members' | 'notes';
   };
   export type TeamMember = {
     createdAt: FieldOutputTypes['__unbound__']['TeamMember']['createdAt'];
@@ -271,6 +280,7 @@ export namespace Models {
 }
 
 export declare const models: {
+  Invitation: Models.Invitation;
   Note: Models.Note;
   Team: Models.Team;
   TeamMember: Models.TeamMember;
@@ -295,6 +305,58 @@ type ContractBase = Omit<
         readonly kind: 'sqlite-namespace';
         readonly entries: {
           readonly table: {
+            readonly Invitation: {
+              columns: {
+                readonly email: {
+                  readonly dataType: 'sqlite/text';
+                  readonly codecId: 'sqlite/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly expiresAt: {
+                  readonly dataType: 'sqlite/datetime';
+                  readonly codecId: 'sqlite/datetime@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly teamId: {
+                  readonly dataType: 'sqlite/text';
+                  readonly codecId: 'sqlite/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly tokenHash: {
+                  readonly dataType: 'sqlite/text';
+                  readonly codecId: 'sqlite/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['teamId', 'email'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'Invitation_teamId_idx_f2b72ab3';
+                  readonly prefix: 'Invitation_teamId_idx';
+                  readonly columns: readonly ['teamId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: '__unbound__' & NamespaceId;
+                    readonly tableName: 'Invitation';
+                    readonly columns: readonly ['teamId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: '__unbound__' & NamespaceId;
+                    readonly tableName: 'Team';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
             readonly Note: {
               columns: {
                 readonly authorId: {
@@ -554,6 +616,10 @@ type ContractBase = Omit<
   readonly target: 'sqlite';
   readonly targetFamily: 'sql';
   readonly roots: {
+    readonly Invitation: {
+      readonly namespace: '__unbound__' & NamespaceId;
+      readonly model: 'Invitation';
+    };
     readonly Note: { readonly namespace: '__unbound__' & NamespaceId; readonly model: 'Note' };
     readonly Team: { readonly namespace: '__unbound__' & NamespaceId; readonly model: 'Team' };
     readonly TeamMember: {
@@ -566,6 +632,50 @@ type ContractBase = Omit<
     readonly namespaces: {
       readonly __unbound__: {
         readonly models: {
+          readonly Invitation: {
+            readonly fields: {
+              readonly email: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/text@1' };
+              };
+              readonly expiresAt: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/datetime@1' };
+              };
+              readonly teamId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/text@1' };
+              };
+              readonly tokenHash: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/text@1' };
+              };
+            };
+            readonly relations: {
+              readonly team: {
+                readonly to: {
+                  readonly namespace: '__unbound__' & NamespaceId;
+                  readonly model: 'Team';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['teamId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'Invitation';
+              readonly namespaceId: '__unbound__';
+              readonly fields: {
+                readonly email: { readonly column: 'email' };
+                readonly expiresAt: { readonly column: 'expiresAt' };
+                readonly teamId: { readonly column: 'teamId' };
+                readonly tokenHash: { readonly column: 'tokenHash' };
+              };
+            };
+          };
           readonly Note: {
             readonly fields: {
               readonly authorId: {
@@ -657,6 +767,17 @@ type ContractBase = Omit<
               };
             };
             readonly relations: {
+              readonly invitations: {
+                readonly to: {
+                  readonly namespace: '__unbound__' & NamespaceId;
+                  readonly model: 'Invitation';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['teamId'];
+                };
+              };
               readonly members: {
                 readonly to: {
                   readonly namespace: '__unbound__' & NamespaceId;

@@ -1,0 +1,106 @@
+[
+  {
+    "id": "table.Invitation",
+    "label": "Create table Invitation",
+    "summary": "Creates table Invitation with required columns",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "table",
+        "name": "Invitation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"Invitation\" does not exist",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "table",
+          "Invitation"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"Invitation\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"Invitation\"",
+        "sql": "CREATE TABLE \"Invitation\" (\n  \"email\" TEXT NOT NULL,\n  \"expiresAt\" TEXT NOT NULL,\n  \"teamId\" TEXT NOT NULL,\n  \"tokenHash\" TEXT NOT NULL,\n  PRIMARY KEY (\"teamId\", \"email\"),\n  FOREIGN KEY (\"teamId\") REFERENCES \"Team\" (\"id\") ON DELETE CASCADE ON UPDATE CASCADE\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"Invitation\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "table",
+          "Invitation"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"Invitation\""
+        }
+      },
+      {
+        "description": "verify table \"Invitation\" has exactly its columns",
+        "sql": "SELECT (SELECT COUNT(*) FROM pragma_table_info('Invitation')) = 4 AND (SELECT COUNT(*) FROM pragma_table_info('Invitation') WHERE (name, LOWER(type), \"notnull\", pk) IN (VALUES ('email', 'text', 1, 2), ('expiresAt', 'text', 1, 0), ('teamId', 'text', 1, 1), ('tokenHash', 'text', 1, 0))) = 4"
+      }
+    ]
+  },
+  {
+    "id": "index.Invitation.Invitation_teamId_idx_f2b72ab3",
+    "label": "Create index Invitation_teamId_idx_f2b72ab3 on Invitation",
+    "summary": "Creates index Invitation_teamId_idx_f2b72ab3 on Invitation",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "index",
+        "name": "Invitation_teamId_idx_f2b72ab3",
+        "table": "Invitation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"Invitation_teamId_idx_f2b72ab3\" is missing",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "Invitation_teamId_idx_f2b72ab3"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"Invitation_teamId_idx_f2b72ab3\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"Invitation_teamId_idx_f2b72ab3\"",
+        "sql": "CREATE INDEX \"Invitation_teamId_idx_f2b72ab3\" ON \"Invitation\" (\"teamId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"Invitation_teamId_idx_f2b72ab3\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "Invitation_teamId_idx_f2b72ab3"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"Invitation_teamId_idx_f2b72ab3\""
+        }
+      },
+      {
+        "description": "verify index \"Invitation_teamId_idx_f2b72ab3\" on \"Invitation\" covers (teamId)",
+        "sql": "SELECT EXISTS (SELECT 1 FROM pragma_index_list('Invitation') WHERE name = 'Invitation_teamId_idx_f2b72ab3' AND \"unique\" = 0) AND (SELECT COUNT(*) FROM pragma_index_info('Invitation_teamId_idx_f2b72ab3')) = 1 AND (SELECT COUNT(*) FROM pragma_index_info('Invitation_teamId_idx_f2b72ab3') WHERE (seqno, name) IN (VALUES (0, 'teamId'))) = 1"
+      }
+    ]
+  }
+]

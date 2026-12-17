@@ -96,6 +96,7 @@ test.each([
   'limit=101',
   'limit=-1',
   'search=',
+  'search=one%00two',
   'limit=5&limit=6',
   'teamId=other',
 ])('rejects invalid query %s', async (query) => {
@@ -108,6 +109,8 @@ test.each([
 
 test.each([
   { title: '   ' },
+  { title: '\ud800' },
+  { content: 'before\0after' },
   { title: 'x'.repeat(201) },
   { content: 'x'.repeat(50001) },
   { authorId: randomUUID() },

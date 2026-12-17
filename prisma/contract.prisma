@@ -16,12 +16,13 @@ model User {
 }
 
 model Team {
-  id        String             @id @onCreate(uuid())
-  name      String
-  createdAt DateTime           @default(now()) @onCreate(now())
-  updatedAt temporal.UpdatedAt
-  members   TeamMember[]
-  notes     Note[]
+  id          String             @id @onCreate(uuid())
+  name        String
+  createdAt   DateTime           @default(now()) @onCreate(now())
+  updatedAt   temporal.UpdatedAt
+  members     TeamMember[]
+  invitations Invitation[]
+  notes       Note[]
 }
 
 model TeamMember {
@@ -52,4 +53,14 @@ model Note {
 
   // The migration adds the descending team note index.
   @@index([authorId])
+}
+
+model Invitation {
+  teamId    String
+  email     String
+  tokenHash String
+  expiresAt DateTime
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([teamId, email])
 }

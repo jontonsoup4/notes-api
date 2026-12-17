@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { plainText } from '../../utils/text.js';
 import { teamParams } from '../teams/teams.schema.js';
 
 export const noteParams = teamParams.extend({ noteId: z.uuid() });
 export const createNote = z.strictObject({
-  title: z.string().trim().min(1).max(200),
-  content: z.string().max(50000),
+  title: plainText.trim().min(1).max(200),
+  content: plainText.max(50000),
 });
 export const editNote = createNote.partial().refine((value) => Object.keys(value).length > 0);
 
@@ -16,7 +17,7 @@ const positiveInt = (max: number) =>
     .pipe(z.number().int().max(max));
 
 export const noteQuery = z.strictObject({
-  search: z.string().trim().min(1).max(200).optional(),
+  search: plainText.trim().min(1).max(200).optional(),
   page: positiveInt(1000000).default(1),
   limit: positiveInt(100).default(20),
 });

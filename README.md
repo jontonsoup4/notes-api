@@ -78,7 +78,7 @@ npm test
 
 ## Try a complete workflow
 
-Use Bash with curl and jq. The example creates two fresh accounts with a temporary password, signs both in, adds a teammate, and reads back the teammate's note. It works with or without the seed.
+Use Bash with curl and jq. The example creates two fresh accounts with a temporary password, signs both in, issues and accepts an invitation, and reads back the teammate's note. It works with or without the seed.
 
 ```bash
 set -euo pipefail
@@ -106,8 +106,10 @@ team_id=$(curl -fsS "$api/teams" -H "$owner_header" -H "$json" \
   -d '{"name":"Research"}' | jq -er '.data.id')
 team="$api/teams/$team_id"
 
-curl -fsS "$team/members" -H "$owner_header" -H "$json" \
-  -d "$(jq -nc --arg e "$member" '{email:$e}')" | jq .
+invite_token=$(curl -fsS "$team/invitations" -H "$owner_header" -H "$json" \
+  -d "$(jq -nc --arg e "$member" '{email:$e}')" | jq -er '.data.token')
+curl -fsS "$team/invitations/accept" -H "$member_header" -H "$json" \
+  -d "$(jq -nc --arg t "$invite_token" '{token:$t}')" | jq .
 curl -fsS "$team/notes" -H "$member_header" -H "$json" \
   -d '{"title":"Meeting notes","content":"Review interview questions."}' | jq .
 curl -fsS "$team/notes?search=meeting&page=1&limit=10" -H "$owner_header" | jq .
@@ -115,31 +117,52 @@ curl -fsS "$team/notes?search=meeting&page=1&limit=10" -H "$owner_header" | jq .
 
 The last response should have one result with the member's `authorId` and `pagination.total` equal to 1.
 
+## Three design decisions
+
+### 1. SQLite and Prisma
+
+SQLite gives the service transactions, foreign keys and a single local file. Prisma 8's SQLite client uses the generated contract for typed queries. The app uses `db.transaction` to keep membership checks and protected operations together. The migration history captures the schema, including SQLite constraints that need handwritten SQL. Tests exercise these constraints against a freshly migrated file.
+
+SQLite serializes writes. Long searches in transactions can delay other requests. I would move to PostgreSQL for multiple service instances or sustained write contention, then revisit isolation, locking and migration SQL. A provider switch alone would be insufficient.
+
+### 2. Team access with durable authorship
+
+I kept authorship separate from membership so removing a teammate preserves their notes and immediately ends their access. The owner can still delete those notes. Shared editing lets members replace all of a note's text, so restricting deletion protects the record and its attribution but cannot recover previous content.
+
+I chose a separate invitation token because anyone can register an email address here. Claiming a teammate's email alone cannot grant access. The owner must deliver the token privately, which is practical for a local demo but shifts the responsibility for identifying the recipient to the owner.
+
+Embedding roles in login tokens would let old memberships survive removal. Checking membership on every request costs one database read and keeps the authorization rule easy to test. I would consider per-note grants if the product added restricted drafts or guest access.
+
+### 3. Feature modules with small HTTP handlers
+
+Each router keeps its short controller functions beside the paths. Services own database operations and permission rules. This lets tests call the same Express app as the server and keeps a note change local to one feature. A global controller layer or repository per table would add indirection for this single data source. Services are coupled to Prisma and some parsing repeats. I would extract a storage boundary if a second backend or complex shared queries justified it.
+
 ## HTTP contract
 
 Except for `GET /health`, all paths below start with `/api/v1`. Send JSON bodies with `Content-Type: application/json`. Register first, then log in and send `Authorization: Bearer <token>` on all remaining routes. Expired tokens require a fresh login. Registration and login share a limit of 30 requests per IP per 15 minutes.
 
-| Method | Path                             | Input and successful result                           |
-| ------ | -------------------------------- | ----------------------------------------------------- |
-| POST   | `/auth/register`                 | `email, password` → 201 public profile                |
-| POST   | `/auth/login`                    | `email, password` → 200 `token, expiresIn` in seconds |
-| GET    | `/auth/me`                       | 200 public profile                                    |
-| POST   | `/teams`                         | `name` → 201 team with creator enrolled as owner      |
-| GET    | `/teams`                         | 200 joined teams                                      |
-| GET    | `/teams/:teamId`                 | 200 team                                              |
-| GET    | `/teams/:teamId/members`         | 200 memberships with role, join date and public user  |
-| POST   | `/teams/:teamId/members`         | Registered `email` → 201 membership                   |
-| DELETE | `/teams/:teamId/members/:userId` | 204 removes the membership                            |
-| POST   | `/teams/:teamId/notes`           | `title, content` → 201 note                           |
-| GET    | `/teams/:teamId/notes`           | Optional `search, page, limit` → 200 page             |
-| GET    | `/teams/:teamId/notes/:noteId`   | 200 note                                              |
-| PATCH  | `/teams/:teamId/notes/:noteId`   | `title`, `content` or both → 200 updated note         |
-| DELETE | `/teams/:teamId/notes/:noteId`   | 204 permanently removes the note                      |
+| Method | Path                                | Input and successful result                           |
+| ------ | ----------------------------------- | ----------------------------------------------------- |
+| POST   | `/auth/register`                    | `email, password` → 201 public profile                |
+| POST   | `/auth/login`                       | `email, password` → 200 `token, expiresIn` in seconds |
+| GET    | `/auth/me`                          | 200 public profile                                    |
+| POST   | `/teams`                            | `name` → 201 team with creator enrolled as owner      |
+| GET    | `/teams`                            | 200 joined teams                                      |
+| GET    | `/teams/:teamId`                    | 200 team                                              |
+| GET    | `/teams/:teamId/members`            | 200 memberships with role, join date and public user  |
+| POST   | `/teams/:teamId/invitations`        | `email` → 201 `token, expiresAt`                      |
+| POST   | `/teams/:teamId/invitations/accept` | Invitation `token` → 201 membership                   |
+| DELETE | `/teams/:teamId/members/:userId`    | 204 removes the membership                            |
+| POST   | `/teams/:teamId/notes`              | `title, content` → 201 note                           |
+| GET    | `/teams/:teamId/notes`              | Optional `search, page, limit` → 200 page             |
+| GET    | `/teams/:teamId/notes/:noteId`      | 200 note                                              |
+| PATCH  | `/teams/:teamId/notes/:noteId`      | `title`, `content` or both → 200 updated note         |
+| DELETE | `/teams/:teamId/notes/:noteId`      | 204 permanently removes the note                      |
 
 Public profiles contain `id, email, createdAt`. A note contains `id, title, content, teamId, authorId, createdAt, updatedAt`. Dates are UTC ISO timestamps. IDs in paths must be UUIDs. The API assigns IDs, roles, authors and timestamps. Unknown body fields and empty patches fail validation.
 
 - Emails are trimmed, lowercased and capped at 254 characters. Passwords require at least 10 characters and at most 72 UTF-8 bytes to avoid bcrypt truncation. Hashing uses cost 12.
-- Team names and titles are trimmed and must contain 1–100 and 1–200 characters respectively. Content preserves whitespace and may be empty, up to 50,000 characters. The JSON body limit is 256 KiB.
+- Team names and titles are trimmed and must contain 1–100 and 1–200 characters respectively. Content preserves whitespace and may be empty, up to 50,000 characters. Team names, titles, content and search terms must be well-formed Unicode without NUL characters. The JSON body limit is 256 KiB.
 - Search accepts 1–200 trimmed characters. Prisma uses SQLite `LIKE` on title or content with ASCII case folding. `%` and `_` act as pattern wildcards. Results sort by `updatedAt DESC, id ASC`. Pages start at 1 and run up to 1,000,000. Limit defaults to 20 and ranges from 1 to 100. Only these three query keys are accepted on the note list.
 
 Success responses wrap the result in `data`. Deletion returns an empty body. A page beyond the last match returns an empty array with the original totals.
@@ -167,15 +190,22 @@ Other errors use the same envelope without `details`. Status codes include 400 f
 
 ## Permissions and scope
 
-| Operation                               | Owner | Member   | Signed-in outsider |
-| --------------------------------------- | ----- | -------- | ------------------ |
-| View team, roster and notes             | Yes   | Yes      | 404                |
-| Create or edit a note                   | Yes   | Yes      | 404                |
-| Delete a note                           | Any   | Own only | 404                |
-| Add an existing user or remove a member | Yes   | 403      | 404                |
-| Remove the owner                        | 403   | 403      | 404                |
+| Operation                            | Owner | Member   | Signed-in outsider |
+| ------------------------------------ | ----- | -------- | ------------------ |
+| View team, roster and notes          | Yes   | Yes      | 404                |
+| Create or edit a note                | Yes   | Yes      | 404                |
+| Delete a note                        | Any   | Own only | 404                |
+| Invite a teammate or remove a member | Yes   | 403      | 404                |
+| Remove the owner                     | 403   | 403      | 404                |
 
-Anyone signed in can create a team. Members see each other's email addresses. Owners add registered users directly and can learn whether a supplied email exists. There is no invitation, ownership transfer, self-removal, user deletion or team deletion endpoint.
+Anyone signed in can create a team. Members see each other's email addresses. Registration does not verify mailbox ownership. Treat email addresses as account labels. This local service has no mail delivery, ownership transfer, self-removal, user deletion or team deletion endpoint.
+
+**Joining a team** requires two steps. The old direct `POST /teams/:teamId/members` route has been removed. Run `npm run db:migrate` on an existing Prisma 8 database before using invitations. Existing memberships are unchanged.
+
+1. The owner creates an invitation for the intended email address and privately shares the team ID and one-time token with the teammate through a trusted channel. The response is the same whether the address is registered or available. Inviting a current member returns 409.
+2. The recipient registers if needed, signs in with the matching account and accepts using the invitation token in the JSON body. Their login JWT stays in the Authorization header. A valid token grants the MEMBER role. A well-formed token that is expired, replaced, used, or supplied for another email or team returns 404.
+
+Each invitation expires after one hour. Only its SHA-256 digest is stored alongside the team, email and expiration. Reissuing for the same team and email immediately invalidates the old token. Issuing also removes expired invitations for that team. Acceptance consumes the token and creates membership in one transaction.
 
 JWTs identify the user by subject and expire after the configured lifetime. Middleware checks the HS256 signature, expiration and current user. Roles live in SQLite. A protected team operation reads membership in the same transaction as the work. All note lookups and mutations constrain both IDs, even for someone who belongs to both teams. The team list filters directly by membership. Removing a member takes effect on subsequent requests with the same token. Their notes retain attribution, and the owner can delete them.
 
@@ -185,6 +215,7 @@ JWTs identify the user by subject and expire after the configured lifetime. Midd
 erDiagram
     User ||--o{ TeamMember : joins
     Team ||--|{ TeamMember : includes
+    Team ||--o{ Invitation : issues
     Team ||--o{ Note : contains
     User ||--o{ Note : authors
     User {
@@ -206,6 +237,12 @@ erDiagram
         string role
         datetime createdAt
         datetime updatedAt
+    }
+    Invitation {
+        string teamId PK, FK
+        string email PK
+        string tokenHash
+        datetime expiresAt
     }
     Note {
         string id PK
@@ -247,25 +284,9 @@ npm run test:coverage
 
 Run `npm run format` to rewrite formatting. Tests need only `npm ci`. Each test file runs in a fork with a new temporary directory, generated signing secret and absolute SQLite URL set before application imports. The setup runs the committed migrations and removes only its own directory on teardown. Each scenario creates its own accounts and teams. Team and note fixtures issue signed tokens directly to avoid repeated password hashing. The auth suite exercises actual registration and login. Coverage measures `src` except process startup.
 
-## Three design decisions
-
-### 1. SQLite and Prisma
-
-SQLite gives the service transactions, foreign keys and a single local file. Prisma 8's SQLite client uses the generated contract for typed queries. The app uses `db.transaction` to keep membership checks and protected operations together. The migration history captures the schema, including SQLite constraints that need handwritten SQL. Tests exercise these constraints against a freshly migrated file.
-
-SQLite serializes writes. Long searches in transactions can delay other requests. I would move to PostgreSQL for multiple service instances or sustained write contention, then revisit isolation, locking and migration SQL. A provider switch alone would be insufficient.
-
-### 2. Team access with durable authorship
-
-Small teams need shared editing and predictable deletion. Per-note grants would support private notes but add a second permissions lifecycle. Embedding roles in tokens would let old memberships survive removal. A current membership lookup costs a database read and keeps the authorization rule easy to test. Per-note grants become useful if the product adds restricted drafts or guest access.
-
-### 3. Feature modules with small HTTP handlers
-
-Each router keeps its short controller functions beside the paths. Services own database operations and permission rules. This lets tests call the same Express app as the server and keeps a note change local to one feature. A global controller layer or repository per table would add indirection for this single data source. Services are coupled to Prisma and some parsing repeats. I would extract a storage boundary if a second backend or complex shared queries justified it.
-
 ## Known limits and next steps
 
 1. **Prevent lost edits first.** Concurrent updates to the same field are last-write-wins. Add a version column and conditional updates so stale editors see a conflict. Add revision history and recoverable deletion once retention and cleanup rules are defined. Current deletion is permanent.
-2. **Before public deployment**, add verified invitations, revocable sessions with rotating refresh tokens, TLS termination, shared throttling and an audit trail. Today the limit is in memory per process and there is no individual token logout. These controls need session storage, delivery infrastructure and an explicit privacy policy.
+2. **Before public deployment**, verify mailbox ownership, automate private invitation delivery and add revocable sessions with rotating refresh tokens, TLS termination, shared throttling and an audit trail. Today the limit is in memory per process and there is no individual token logout. These controls need session storage, delivery infrastructure and an explicit privacy policy.
 3. **Automate releases** with CI for migrations, lint, types and tests. Add request IDs, latency and error metrics, readiness probes and tested backups before operating a hosted instance. The local assessment has no deployment target.
 4. **Scale on evidence.** Offset pages can shift between requests and substring search can scan a team's notes. Introduce cursor pagination and full-text indexing when collections grow. Measure write contention before paying the operational cost of PostgreSQL.
