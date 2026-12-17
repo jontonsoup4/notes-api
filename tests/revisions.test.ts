@@ -73,25 +73,68 @@ test('deleted notes leave active search and can be recovered only by the author 
   const { url, notes, editor, author, owner, history, restore, note } = await setup();
   await api.delete(url).query({ version: 1 }).auth(owner.token, bearer).expect(204);
   await api.get(url).auth(author.token, bearer).expect(404);
-  await api.patch(url).auth(owner.token, bearer).send({ version: 2, title: 'Hidden' }).expect(404);
+  await api.patch(url).auth(owner.token, bearer).send({ version: 1, title: 'Hidden' }).expect(404);
   const search = async (token: string, deleted: boolean) =>
     (await api.get(notes).auth(token, bearer).query({ search: 'Plan', deleted }).expect(200)).body;
   expect((await search(owner.token, false)).pagination.total).toBe(0);
   expect((await search(editor.token, true)).pagination.total).toBe(0);
   await api.get(history).auth(editor.token, bearer).expect(404);
-  await restore(editor.token, 1, 2).expect(404);
+  await restore(editor.token, 1, 1).expect(404);
   for (const actor of [author, owner]) {
     const trash = await search(actor.token, true);
-    expect(trash.data).toMatchObject([{ id: note.id, version: 2, deletedAt: expect.any(String) }]);
-    await api.get(history).auth(actor.token, bearer).expect(200);
+    expect(trash.data).toMatchObject([{ id: note.id, version: 1, deletedAt: expect.any(String) }]);
+    const deleted = await api.get(history).auth(actor.token, bearer).expect(200);
+    expect(deleted.body).toMatchObject({ currentVersion: 1, current: draft, data: [] });
   }
-  await restore(author.token, 1, 1).expect(409);
-  const restored = await restore(author.token, 1, 2).expect(200);
-  expect(restored.body.data).toMatchObject({ ...draft, deletedAt: null, version: 3 });
+  await restore(author.token, 1, 2).expect(409);
+  const restored = await restore(author.token, 1, 1).expect(200);
+  expect(restored.body.data).toMatchObject({ ...draft, deletedAt: null, version: 1 });
   expect((await search(owner.token, true)).pagination.total).toBe(0);
   await api.get(url).auth(editor.token, bearer).expect(200, restored.body);
-  await api.delete(url).query({ version: 3 }).auth(author.token, bearer).expect(204);
-  await restore(owner.token, 3, 4).expect(200);
+  await api.delete(url).query({ version: 1 }).auth(author.token, bearer).expect(204);
+  const again = await restore(owner.token, 1, 1).expect(200);
+  expect(again.body.data).toMatchObject({ ...draft, deletedAt: null, version: 1 });
+  const edit = await api
+    .patch(url)
+    .auth(editor.token, bearer)
+    .send({ version: 1, title: 'Next' })
+    .expect(200);
+  expect(edit.body.data.version).toBe(2);
+  const after = await api.get(history).auth(owner.token, bearer).expect(200);
+  expect(after.body.data).toMatchObject([{ ...draft, version: 1 }]);
+});
+
+test('trash only recovers the latest text, then an active note can restore older revisions', async () => {
+  const { url, history, author, editor, owner, restore } = await setup();
+  const edit = await api
+    .patch(url)
+    .auth(editor.token, bearer)
+    .send({ version: 1, title: 'Latest', content: 'Second' })
+    .expect(200);
+  const before = await api.get(history).auth(author.token, bearer).expect(200);
+  await api.delete(url).query({ version: 2 }).auth(owner.token, bearer).expect(204);
+  for (const actor of [owner, author]) {
+    const preview = await api.get(history).auth(actor.token, bearer).expect(200);
+    expect(preview.body).toMatchObject({
+      currentVersion: 2,
+      current: { title: 'Latest', content: 'Second' },
+      data: [],
+      pagination: { total: 0 },
+    });
+    await restore(actor.token, 1, 2).expect(409);
+  }
+  await restore(author.token, 2, 1).expect(409);
+  await api.get(url).auth(owner.token, bearer).expect(404);
+  const recovered = await restore(author.token, 2, 2).expect(200);
+  expect(recovered.body.data).toEqual({ ...edit.body.data, updatedAt: expect.any(String) });
+  await api.get(history).auth(editor.token, bearer).expect(200, before.body);
+  const old = await restore(editor.token, 1, 2).expect(200);
+  expect(old.body.data).toMatchObject({ ...draft, version: 3, deletedAt: null });
+  const after = await api.get(history).auth(editor.token, bearer).expect(200);
+  expect(after.body.data).toMatchObject([
+    { version: 2, content: 'Second' },
+    { version: 1, ...draft },
+  ]);
 });
 
 test('history and restoration require current membership and the correct team path', async () => {
@@ -179,7 +222,7 @@ test('unchanged edits and active restores preserve timestamps and history while 
   await api.get(history).auth(author.token, bearer).expect(200, before.body);
 });
 
-test('keeps the newest 100 snapshots per note across deletion gaps and restores', async () => {
+test('trash and recovery preserve all 100 snapshots without evicting the oldest', async () => {
   const { url, history, restore, author, notes } = await setup();
   const other = await api.post(notes).auth(author.token, bearer).send(draft).expect(201);
   const otherUrl = notes + '/' + other.body.data.id;
@@ -188,9 +231,7 @@ test('keeps the newest 100 snapshots per note across deletion gaps and restores'
     .auth(author.token, bearer)
     .send({ version: 1, title: 'Separate' })
     .expect(200);
-  await api.delete(url).query({ version: 1 }).auth(author.token, bearer).expect(204);
-  await restore(author.token, 1, 2).expect(200);
-  for (let version = 3; version <= 101; version++) {
+  for (let version = 1; version <= 100; version++) {
     await api
       .patch(url)
       .auth(author.token, bearer)
@@ -202,20 +243,16 @@ test('keeps the newest 100 snapshots per note across deletion gaps and restores'
   const full = await list();
   expect(full.data).toHaveLength(100);
   expect(full.data.at(-1).version).toBe(1);
-  // The oldest snapshot can still be used as the source of the write that expires it.
-  await restore(author.token, 1, 102).expect(200);
+  await api.delete(url).query({ version: 101 }).auth(author.token, bearer).expect(204);
+  await restore(author.token, 101, 101).expect(200);
+  expect(await list()).toEqual(full);
+  // The oldest snapshot can still be used as the source of the edit that expires it.
+  await restore(author.token, 1, 101).expect(200);
   const trimmed = await list();
   expect(trimmed.pagination.total).toBe(100);
-  expect(trimmed.data[0].version).toBe(102);
-  expect(trimmed.data.at(-1).version).toBe(3);
-  await restore(author.token, 1, 103).expect(404);
-  await api.delete(url).query({ version: 103 }).auth(author.token, bearer).expect(204);
-  const deleted = await list();
-  expect(deleted.pagination.total).toBe(100);
-  expect(deleted.current.deletedAt).toEqual(expect.any(String));
-  expect(deleted.data[0]).toMatchObject({ ...draft, version: 103 });
-  await restore(author.token, 103, 104).expect(200);
-  expect((await list()).data).toEqual(deleted.data);
+  expect(trimmed.data[0].version).toBe(101);
+  expect(trimmed.data.at(-1).version).toBe(2);
+  await restore(author.token, 1, 102).expect(404);
   const separate = await api
     .get(otherUrl + '/revisions')
     .auth(author.token, bearer)

@@ -31,7 +31,7 @@ Open the demo app ([/demo/](http://127.0.0.1:3000/demo/)) on the API port. Expre
 1. Create an account to exercise registration, login and profile lookup. Alternatively, select a seeded email and enter the `DEMO_PASSWORD` used when seeding. Click the connection badge to repeat the health check or your email to reload your profile.
 2. Create a team. In **Members**, invite a second email. Copy the team ID and one-time token into **Join team** in a separate tab signed in as that user. The invitation appears only in the owner's dialog.
 3. Create a note, search for it and open it in both tabs. Save different edits in each. The second save returns `409`. Compare the latest text with your draft, choose **Keep draft for review**, merge the edits and save.
-4. Open **History** and compare the current text with a saved revision. If a teammate saves again before you confirm, the dialog refreshes and asks you to review the new version. Your draft stays open until a restore succeeds. As the author or owner, move the note to **Trash**, select it there and use **Recover**.
+4. Open **History** and compare the current text with a saved revision. If a teammate saves again before you confirm, the dialog refreshes and asks you to review the new version. Your draft stays open until a restore succeeds. As the author or owner, move the note to **Trash**, select it there and choose **Recover** → **Recover latest version**. Check that the version stays the same and **History** becomes available again.
 5. In a disposable team, trash the test note again. As the owner, open **Trash** and confirm **Empty Trash**. This permanently removes every trashed note in that team, including all revisions. Members can recover their own notes until deletion, but only owners see this button. Remove the second member from **Members** as the owner.
 6. Open **API inspector** to see the last 25 requests, including method, path, status, elapsed time and JSON. Passwords, bearer credentials and invitation tokens are redacted. Note text and emails remain visible. **Endpoints** checks off each route on a successful response. Sign out and switch accounts in the same tab to cover both roles. Signing out clears request details but keeps the checklist until you clear it or reload.
 
@@ -53,13 +53,13 @@ Anyone can register an email label here. I require a separate one-time invitatio
 
 ### 3. Concurrent editing and recovery
 
-Two teammates can open the same note at once. Each change checks the version in the database update. The first save wins and the other editor gets a conflict so they can merge their draft. This adds a step for clients but prevents silent overwrites.
+Two teammates can open the same note at once. The version tracks changes to the title or content. Each write checks the current version in the database update. The first save wins and the other editor gets a conflict so they can merge their draft. This adds a step for clients but prevents silent overwrites.
 
 An authorized edit can still erase useful work. I store the previous text in the same transaction as the change. Full snapshots make restoration a single lookup and let the database roll back an edit if archiving fails. I keep the newest 100 snapshots per note to bound storage while preserving recent edits. This costs an extra write per change and trades older history for a predictable limit.
 
 ## Running the tests
 
-After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, member removal and rejoining, version bounds, unchanged saves, revision pruning, stale restore confirmations, trash expiry, owner-only purging, write throttling, rollback, startup failures and all 19 endpoints through the dashboard client.
+After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, member removal and rejoining, version bounds, unchanged saves, version preservation across trash and recovery, revision pruning, stale restore confirmations, trash expiry, owner-only purging, write throttling, rollback, startup failures and all 19 endpoints through the dashboard client.
 
 For all checks, run the following from the project root.
 
@@ -170,7 +170,11 @@ curl -fsS -X POST "$url/revisions/1/restore" -H "$member_header" -H "$json" \
 
 The history response includes `currentVersion` and `current` (title, content and deletion timestamp) from the same transaction as the revision list. Review that text before confirming a restore. On a 409, reload history and confirm again. The demo never retries a write automatically.
 
-To recover a deleted note, find its ID and current version in `GET /teams/:teamId/notes?deleted=true`. Use the same history and restore calls with that ID. Choose the first revision in the list to recover the last active text. Only the original author and team owner can see or recover deleted notes, and both need current membership.
+### Recover a note from trash
+
+Moving a note to trash and recovering it keep its version and history intact. Only the original author and team owner can see or recover a trashed note, and both need current membership. While the note is in trash, the revisions endpoint returns its latest text in `current`, its unchanged `currentVersion` and an empty list of earlier versions. Trying to recover an older revision returns 409.
+
+Use the version from `GET /teams/:teamId/notes?deleted=true` in both the restore URL and the request body. For example, recover a trashed note at version 2 with `POST /teams/:teamId/notes/:noteId/revisions/2/restore` and `{"version":2}`. The note returns at version 2, even if it has no saved snapshots. After recovery, members can use history normally. Restoring an earlier revision that changes the text then creates version 3.
 
 ### Trash retention and permanent deletion
 
@@ -215,11 +219,11 @@ Public profiles contain `id, email, createdAt`. A note contains `id, title, cont
 - Team names and titles are trimmed and must contain 1–100 and 1–200 characters respectively. Content preserves whitespace and may be empty, up to 50,000 characters. Team names, titles, content and search terms must be well-formed Unicode without NUL characters. The JSON body limit is 256 KiB.
 - Search accepts 1–200 trimmed characters. Prisma uses SQLite `LIKE` on title or content with ASCII case folding. `%` and `_` act as pattern wildcards. Results sort by `updatedAt DESC, id ASC`. Pages start at 1 and run up to 1,000,000. Limit defaults to 20 and ranges from 1 to 100. The note list defaults to `deleted=false`. Set `deleted=true` to search only accessible deleted notes. Ordinary note reads, edits and deletes return 404 for deleted notes.
 
-**Revision history** lists prior active versions newest first. Each entry includes `noteId, version, title, content, archivedAt, archivedById`. The archive fields record when and by whom the previous text was replaced or deleted. A new note starts with empty history. Migration preserves existing notes and cannot reconstruct earlier edits.
+**Revision history** lists prior active versions newest first. Each entry includes `noteId, version, title, content, archivedAt, archivedById`. The archive fields record when and by whom the previous text was replaced. A new note starts with empty history. Migration preserves existing notes and cannot reconstruct earlier edits.
 
-**Retention.** When saving a new snapshot, the service keeps the newest 100 for that note and prunes the rest in the same transaction. Older snapshots are permanently removed and return 404 on restore. The limit counts saved snapshots, so gaps in version numbers do not shorten the history. Existing longer histories are trimmed when the next snapshot is saved for that note. Startup and reads never trim the history of active notes. Recovering from trash always counts as a change, even when the text matches.
+**Retention.** When saving a new snapshot, the service keeps the newest 100 for that note and prunes the rest in the same transaction. Older snapshots are permanently removed and return 404 on restore. The limit counts saved snapshots, so gaps in version numbers do not shorten the history. Existing longer histories are trimmed when the next snapshot is saved for that note. Startup and reads never trim the history of active notes. Moving a note to trash or recovering it never creates or prunes a snapshot.
 
-Edits, deletions and restores accept a current version from 1 through 9,007,199,254,740,990 so the increment stays within JavaScript’s safe integer range. Out-of-range versions return 400. A valid but stale version on an active note returns 409. The conditional update and snapshot commit together. Restoring copies the chosen title and content into the same note, retains authorship and clears `deletedAt`. A deleted state has a version for conflict checks but adds no duplicate text to history, so revision numbers can have gaps. The restore URL identifies the historical version to read. The body identifies the current version to replace.
+Edits, deletions and restores accept a current version from 1 through 9,007,199,254,740,990 so the increment stays within JavaScript’s safe integer range. Out-of-range versions return 400. A valid but stale version on an active note returns 409. A content change and its snapshot commit together. Restoring an earlier revision of an active note preserves authorship. Trash and recovery update `deletedAt` and `updatedAt` without incrementing `version`. Existing versions and snapshots created by older releases keep their original numbers.
 
 Success responses wrap the result in `data`. Deletion returns an empty body. A page beyond the last match returns an empty array with the original totals.
 

@@ -14,12 +14,10 @@ export async function restoreFromHistory(
   confirm: (message: string) => boolean,
 ) {
   const version = history.currentVersion;
-  if (
-    !confirm(
-      `Restore version ${revision} over version ${version}? Any unsaved draft will be discarded.`,
-    )
-  )
-    return;
+  const message = history.current.deletedAt
+    ? `Recover the latest saved version (v${version}) from trash?`
+    : `Restore version ${revision} over version ${version}? Any unsaved draft will be discarded.`;
+  if (!confirm(message)) return;
   try {
     const { data } = await call('restore', { ...ids, revision, body: { version } });
     return { kind: 'restored', note: data } as const;

@@ -61,6 +61,16 @@ export function getNote(scope: TeamScope, id: string) {
 export function listRevisions(scope: TeamScope, id: string, { page, limit }: PageQuery) {
   return withMembership(scope, async (tx, role) => {
     const note = await findNote(tx, scope, id, role);
+    const current = { title: note.title, content: note.content, deletedAt: note.deletedAt };
+    if (note.deletedAt) {
+      // Only the latest saved text is available until the note is active again.
+      return {
+        data: [],
+        currentVersion: note.version,
+        current,
+        pagination: { page, limit, total: 0, totalPages: 0 },
+      };
+    }
     const history = tx.orm.NoteRevision.where({ noteId: note.id });
     const { total } = await history.aggregate((aggregate) => ({ total: aggregate.count() }));
     const data = await history
@@ -71,7 +81,7 @@ export function listRevisions(scope: TeamScope, id: string, { page, limit }: Pag
     return {
       data,
       currentVersion: note.version,
-      current: { title: note.title, content: note.content, deletedAt: note.deletedAt },
+      current,
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   });
@@ -84,21 +94,20 @@ async function saveVersion(
   version: number,
   changes: Partial<NoteInput> & { deletedAt?: Date | null },
 ) {
+  const textChanged =
+    (changes.title ?? note.title) !== note.title ||
+    (changes.content ?? note.content) !== note.content;
   // A stale version must still conflict, even if the text happens to match.
-  if (
-    version === note.version &&
-    !note.deletedAt &&
-    !changes.deletedAt &&
-    (changes.title ?? note.title) === note.title &&
-    (changes.content ?? note.content) === note.content
-  ) {
+  if (version === note.version && !textChanged && changes.deletedAt === undefined) {
     return note;
   }
 
-  const updated = await tx.orm.Note.where({ id: note.id, teamId: scope.teamId, version }).update({
-    ...changes,
-    version: version + 1,
-  });
+  const updated = await tx.orm.Note.where({ id: note.id, teamId: scope.teamId, version })
+    .where((row) => (note.deletedAt ? row.deletedAt.eq(note.deletedAt) : row.deletedAt.isNull()))
+    .update({
+      ...changes,
+      ...(textChanged ? { version: version + 1 } : {}),
+    });
   if (!updated) {
     throw new ApiError(
       409,
@@ -106,8 +115,8 @@ async function saveVersion(
       'The note has changed. Read the latest version before retrying.',
     );
   }
-  // The conditional write and snapshot commit together. Deletion already saved the last active text.
-  if (!note.deletedAt) {
+  // Trash and recovery keep the current text on the note, outside the snapshot limit.
+  if (textChanged) {
     await tx.orm.NoteRevision.create({
       noteId: note.id,
       version: note.version,
@@ -116,7 +125,7 @@ async function saveVersion(
       archivedById: scope.userId,
     });
     if (version > historyLimit) {
-      // Deleted states leave gaps, so count snapshots rather than subtracting versions.
+      // Older databases can have version gaps, so count snapshots.
       const [expired] = await tx.orm.NoteRevision.where({ noteId: note.id })
         .select('version')
         .orderBy((revision) => revision.version.desc())
@@ -151,6 +160,16 @@ export function deleteNote(scope: TeamScope, id: string, version: number) {
 export function restoreNote(scope: TeamScope, id: string, revision: number, version: number) {
   return withMembership(scope, async (tx, role) => {
     const note = await findNote(tx, scope, id, role);
+    if (note.deletedAt) {
+      if (revision !== note.version) {
+        throw new ApiError(
+          409,
+          'VERSION_CONFLICT',
+          'Recover the latest version from trash before restoring an earlier revision.',
+        );
+      }
+      return saveVersion(tx, scope, note, version, { deletedAt: null });
+    }
     const snapshot = await tx.orm.NoteRevision.where({
       noteId: note.id,
       version: revision,
@@ -159,7 +178,6 @@ export function restoreNote(scope: TeamScope, id: string, revision: number, vers
     return saveVersion(tx, scope, note, version, {
       title: snapshot.title,
       content: snapshot.content,
-      deletedAt: null,
     });
   });
 }

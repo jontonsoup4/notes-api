@@ -25,6 +25,11 @@ async function trashNote(notes: string, token: string, deletedAt?: Date) {
     .send({ version: 1, content: 'Second version' })
     .expect(200);
   await api.delete(url).auth(token, bearer).query({ version: 2 }).expect(204);
+  expect(await db.orm.Note.where({ id }).first()).toMatchObject({
+    version: 2,
+    deletedAt: expect.any(Date),
+    content: 'Second version',
+  });
   if (deletedAt) await db.orm.Note.where({ id }).update({ deletedAt });
   return { id, url, history: url + '/revisions', restore: url + '/revisions/2/restore' };
 }
@@ -46,7 +51,7 @@ test('only the owner can empty team trash, including every author and revision',
   const recovered = await api
     .post(active.restore)
     .auth(author.token, bearer)
-    .send({ version: 3 })
+    .send({ version: 2 })
     .expect(200);
 
   await api.delete(path).expect(401);
@@ -57,7 +62,7 @@ test('only the owner can empty team trash, including every author and revision',
   await empty().send({ noteId: shared.id }).expect(400);
   await empty().type('text').send(shared.id).expect(400);
   for (const note of [own, shared]) {
-    expect(await db.orm.NoteRevision.where({ noteId: note.id }).all()).toHaveLength(2);
+    expect(await db.orm.NoteRevision.where({ noteId: note.id }).all()).toHaveLength(1);
   }
 
   await empty().expect(204, '');
@@ -65,11 +70,11 @@ test('only the owner can empty team trash, including every author and revision',
   for (const note of [own, shared]) {
     await expectPurged(note.id);
     await api.get(note.history).auth(group.owner.token, bearer).expect(404);
-    await api.post(note.restore).auth(group.owner.token, bearer).send({ version: 3 }).expect(404);
+    await api.post(note.restore).auth(group.owner.token, bearer).send({ version: 2 }).expect(404);
   }
   await api.get(active.url).auth(author.token, bearer).expect(200, recovered.body);
   for (const note of [active, separate]) {
-    expect(await db.orm.NoteRevision.where({ noteId: note.id }).all()).toHaveLength(2);
+    expect(await db.orm.NoteRevision.where({ noteId: note.id }).all()).toHaveLength(1);
   }
   await api.get(separate.history).auth(other.owner.token, bearer).expect(200);
 });
@@ -89,18 +94,18 @@ test('trash expires at exactly 30 days even before the next sweep', async () => 
   expect(list.body.pagination.total).toBe(2);
   expect(list.body.data).not.toContainEqual(expect.objectContaining({ id: expired.id }));
   await api.get(expired.history).auth(owner.token, bearer).expect(404);
-  await api.post(expired.restore).auth(owner.token, bearer).send({ version: 3 }).expect(404);
+  await api.post(expired.restore).auth(owner.token, bearer).send({ version: 2 }).expect(404);
   await api.get(recent.history).auth(owner.token, bearer).expect(200);
-  await api.post(recoverable.restore).auth(owner.token, bearer).send({ version: 3 }).expect(200);
+  await api.post(recoverable.restore).auth(owner.token, bearer).send({ version: 2 }).expect(200);
 
   await purgeExpiredNotes();
   await expectPurged(expired.id);
-  expect(await db.orm.NoteRevision.where({ noteId: recent.id }).all()).toHaveLength(2);
+  expect(await db.orm.NoteRevision.where({ noteId: recent.id }).all()).toHaveLength(1);
   vi.setSystemTime(Date.now() + 1);
   await purgeExpiredNotes();
   await expectPurged(recent.id);
   await api.get(recoverable.url).auth(owner.token, bearer).expect(200);
-  expect(await db.orm.NoteRevision.where({ noteId: recoverable.id }).all()).toHaveLength(2);
+  expect(await db.orm.NoteRevision.where({ noteId: recoverable.id }).all()).toHaveLength(1);
 });
 
 test('cleanup catches up at startup, runs hourly across teams and stops on shutdown', async () => {

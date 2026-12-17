@@ -83,13 +83,14 @@ test('the browser client exercises every endpoint and masks credentials in the i
   await expect(call('edit', edit)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
   await call('trash', { ...ids, query: { version: String(edited.version) } });
   const history = await call('revisions', ids);
-  const restored = await call('restore', {
-    ...ids,
-    revision: 1,
-    body: { version: history.currentVersion },
-  });
-  expect(restored.data.content).toBe('First');
-  await call('trash', { ...ids, query: { version: String(restored.data.version) } });
+  expect(history).toMatchObject({ currentVersion: 2, data: [], current: { content: 'Second' } });
+  const approve = vi.fn(() => true);
+  const restored = await restoreFromHistory(call, ids, history, history.currentVersion, approve);
+  expect(approve).toHaveBeenCalledWith(expect.stringContaining('latest saved version (v2)'));
+  expect.assert(restored?.kind === 'restored');
+  expect(restored.note).toMatchObject({ content: 'Second', version: 2, deletedAt: null });
+  expect((await loadHistory(call, ids)).data).toMatchObject([{ version: 1, content: 'First' }]);
+  await call('trash', { ...ids, query: { version: String(restored.note.version) } });
   await expect(call('emptyTrash', { teamId })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   session.token = owner;
   await call('emptyTrash', { teamId });

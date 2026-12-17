@@ -483,7 +483,9 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
       </fieldset>
       {panel && (
         <Modal
-          key={panel === 'history' ? history?.currentVersion : panel}
+          key={
+            panel === 'history' ? (history?.current.deletedAt ?? history?.currentVersion) : panel
+          }
           title={
             {
               members: 'Team members',
@@ -504,7 +506,8 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
                   again.
                 </div>
               ) : (
-                history.currentVersion !== note?.version && (
+                (history.currentVersion !== note?.version ||
+                  history.current.deletedAt !== note?.deletedAt) && (
                   <p role="status">
                     Your editor is out of date. Review the latest version below before restoring.
                   </p>
@@ -521,28 +524,42 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
                   {history.current.content}
                 </pre>
               </article>
-              <p>Earlier versions · Up to 100 saved snapshots</p>
-              {!history.data.length && <p>No previous versions yet.</p>}
-              {history.data.map((item) => (
-                <article key={item.version}>
-                  <div className="row">
-                    <strong>Version {item.version}</strong>
-                    <button className="push" onClick={() => run(() => restore(item.version))}>
-                      <ArchiveRestore />
-                      Restore
-                    </button>
-                  </div>
-                  <small>
-                    Archived by {byline(item.archivedById)} · {timestamp(item.archivedAt)}
-                  </small>
-                  <pre>
-                    {item.title}
-                    {'\n'}
-                    {item.content}
-                  </pre>
-                </article>
-              ))}
-              <Pager result={history} go={(page) => run(() => revisions(page))} />
+              {history.current.deletedAt ? (
+                <>
+                  <p>Recover the latest saved text to access earlier versions.</p>
+                  <button
+                    className="primary"
+                    onClick={() => run(() => restore(history.currentVersion))}
+                  >
+                    <ArchiveRestore /> Recover latest version
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>Earlier versions · Up to 100 saved snapshots</p>
+                  {!history.data.length && <p>No previous versions yet.</p>}
+                  {history.data.map((item) => (
+                    <article key={item.version}>
+                      <div className="row">
+                        <strong>Version {item.version}</strong>
+                        <button className="push" onClick={() => run(() => restore(item.version))}>
+                          <ArchiveRestore />
+                          Restore
+                        </button>
+                      </div>
+                      <small>
+                        Archived by {byline(item.archivedById)} · {timestamp(item.archivedAt)}
+                      </small>
+                      <pre>
+                        {item.title}
+                        {'\n'}
+                        {item.content}
+                      </pre>
+                    </article>
+                  ))}
+                  <Pager result={history} go={(page) => run(() => revisions(page))} />
+                </>
+              )}
             </>
           ) : (
             <>
