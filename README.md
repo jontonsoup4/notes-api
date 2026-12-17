@@ -8,8 +8,6 @@ Built with Node.js 24, strict TypeScript, Express 5, SQLite, Prisma 8, Zod, bcry
 
 Use Node.js 24.11 or newer in the 24.x line and npm. With nvm, run `nvm install` in the project directory. Prisma uses Node's built-in SQLite driver. No database server or Docker setup is required.
 
-**Already have a database from Prisma 6?** Follow [Import an existing database](#import-an-existing-database) before running migrations. For a fresh checkout, run these commands from the project root.
-
 ```sh
 npm ci
 npm run env:init
