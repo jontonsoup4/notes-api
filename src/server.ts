@@ -1,8 +1,8 @@
 import { db } from './config/db';
 import { env } from './config/env';
-import { app } from './app';
+import { createApp } from './app';
 
-const server = app.listen(env.PORT, () => {
+const server = createApp().listen(env.PORT, () => {
   console.log('Notes API listening on port', env.PORT);
 });
 
@@ -11,7 +11,9 @@ function shutdown() {
   deadline.unref();
   server.close((error) => {
     if (error) process.exitCode = 1;
-    void db.$disconnect().catch(() => { process.exitCode = 1; });
+    void db.$disconnect().catch(() => {
+      process.exitCode = 1;
+    });
   });
 }
 

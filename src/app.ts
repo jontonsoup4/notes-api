@@ -1,8 +1,19 @@
 import express from 'express';
 import helmet from 'helmet';
+import { handleErrors } from './middleware/errors';
+import { authRouter } from './modules/auth/auth.routes';
+import { notFound } from './utils/errors';
 
-export const app = express();
-app.use(helmet());
-app.get('/health', (_req, res) => {
-  res.json({ data: { status: 'ok' } });
-});
+export function createApp() {
+  const app = express();
+  app.use(helmet());
+  app.use(express.json({ limit: '256kb' }));
+  app.get('/health', (_req, res) => {
+    res.json({ data: { status: 'ok' } });
+  });
+
+  app.use('/api/v1/auth', authRouter());
+  app.use((_req, _res, next) => next(notFound()));
+  app.use(handleErrors);
+  return app;
+}

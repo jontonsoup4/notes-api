@@ -10,7 +10,7 @@ const config = z.object({
 
 const parsed = config.safeParse(process.env);
 if (!parsed.success) {
-  const keys = parsed.error.issues.map(issue => issue.path.join('.'));
+  const keys = parsed.error.issues.map((issue) => issue.path.join('.'));
   throw new Error('Invalid environment variables: ' + keys.join(', '));
 }
 export const env = parsed.data;
