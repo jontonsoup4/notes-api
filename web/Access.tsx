@@ -102,7 +102,7 @@ export function Access({ submit, error, busy }: Props) {
                 })}
               </div>
               <p>
-                Use <code>DEMO_PASSWORD</code> from your local <code>.env</code>.
+                Use <code>DEMO_PASSWORD</code> from the <code>.env</code> used for seeding.
               </p>
             </div>
           )}

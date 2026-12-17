@@ -93,13 +93,24 @@ Coverage measures `src` except the server entry point, which is tested in child 
 
 `npm run db:migrate` runs `prisma db migrate` to create the SQLite file and apply pending migrations. Run it again after pulling database changes. The CLI and app share the same path resolution. Absolute URLs such as `file:/tmp/notes.db` also work. On POSIX systems the Prisma CLI creates new databases with owner-only permissions. For a pre-existing local database, check its permissions and use `chmod 600 prisma/dev.db` if it should be private.
 
-Seeding is optional. It runs in one transaction, skips any database with users and refuses to run under `NODE_ENV=production`. **Development credentials only.** Use the generated `DEMO_PASSWORD` in your local `.env` for all three accounts. Changing the file later does not reset stored passwords.
+Seeding is optional. It runs in one transaction and skips any database with users. **Development credentials only.** All three accounts use the value of `DEMO_PASSWORD` at seed time.
 
 | Login           | Product | Support |
 | --------------- | ------- | ------- |
 | ada@example.com | Owner   | —       |
 | ben@example.com | Member  | Member  |
 | cam@example.com | —       | Owner   |
+
+### Reset the development database
+
+**`npm run db:reset` permanently deletes all users, teams, memberships, invitations, notes, trash and revisions in the database selected by `DATABASE_URL`.** It keeps the schema and migration history. Check the target and back up anything you want to keep before running it.
+
+To start fresh with the current `DEMO_PASSWORD`, run these commands in order. Skip the second command to leave the database empty. Both commands refuse to run under `NODE_ENV=production`.
+
+```sh
+npm run db:reset
+npm run db:seed
+```
 
 ## Try a complete workflow
 

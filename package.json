@@ -22,6 +22,7 @@
     "db:generate": "prisma contract emit",
     "db:migrate": "prisma db migrate",
     "db:seed": "node --import tsx prisma/seed.ts",
+    "db:reset": "node --import tsx prisma/reset.ts",
     "env:init": "node scripts/init-env.mjs"
   },
   "dependencies": {
