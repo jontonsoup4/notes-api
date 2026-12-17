@@ -162,6 +162,13 @@
                   "codecId": "sqlite/datetime@1",
                   "kind": "scalar"
                 }
+              },
+              "version": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/integer@1",
+                  "kind": "scalar"
+                }
               }
             },
             "relations": {
@@ -220,6 +227,9 @@
                 },
                 "updatedAt": {
                   "column": "updatedAt"
+                },
+                "version": {
+                  "column": "version"
                 }
               },
               "namespaceId": "__unbound__",
@@ -628,6 +638,15 @@
                   "codecId": "sqlite/datetime@1",
                   "dataType": "sqlite/datetime",
                   "nullable": false
+                },
+                "version": {
+                  "codecId": "sqlite/integer@1",
+                  "dataType": "sqlite/integer",
+                  "default": {
+                    "kind": "literal",
+                    "value": "1"
+                  },
+                  "nullable": false
                 }
               },
               "foreignKeys": [
@@ -908,7 +927,7 @@
         "id": "__unbound__"
       }
     },
-    "storageHash": "c73712d545e4e78bafe8a63738ca3f239bb8613f9d4d28315696588d11d88f4a"
+    "storageHash": "f83864f6d7178d8844328ced94c7503e70c2911eb632abe0ef02527b4b7607a9"
   },
   "execution": {
     "executionHash": "21253c28543bb2740597a8517e1ff1a1837fb97d9e0e99abd3717ade92a4b9d0",

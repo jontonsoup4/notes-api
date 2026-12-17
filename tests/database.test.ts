@@ -40,6 +40,7 @@ test('imports a Prisma 6 database once, preserving links, timestamps and constra
     authorId: 'u',
     title: 'Draft',
     content: 'Text',
+    version: 1,
     createdAt: new Date(1704067200123),
     updatedAt: new Date(1704067200456),
   });

@@ -1,0 +1,54 @@
+[
+  {
+    "id": "column.Note.version",
+    "label": "Add column version on Note",
+    "summary": "Adds column version on Note",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "column",
+        "name": "version",
+        "table": "Note"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"version\" is missing",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM pragma_table_info(?1) WHERE \"name\" = ?2",
+        "params": [
+          "Note",
+          "version"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"version\" on \"Note\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"version\"",
+        "sql": "ALTER TABLE \"Note\" ADD COLUMN \"version\" INTEGER DEFAULT 1 NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"version\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM pragma_table_info(?1) WHERE \"name\" = ?2",
+        "params": [
+          "Note",
+          "version"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"version\" on \"Note\""
+        }
+      },
+      {
+        "description": "verify column \"version\" on \"Note\" has type INTEGER and is required",
+        "sql": "SELECT COUNT(*) > 0 FROM pragma_table_info('Note') WHERE name = 'version' AND LOWER(type) = 'integer' AND \"notnull\" = 1"
+      }
+    ]
+  }
+]

@@ -16,7 +16,7 @@ import type {
 } from '@prisma/orm-sqlite/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'c73712d545e4e78bafe8a63738ca3f239bb8613f9d4d28315696588d11d88f4a'>;
+  StorageHashBase<'f83864f6d7178d8844328ced94c7503e70c2911eb632abe0ef02527b4b7607a9'>;
 export type ExecutionHash =
   ExecutionHashBase<'21253c28543bb2740597a8517e1ff1a1837fb97d9e0e99abd3717ade92a4b9d0'>;
 export type ProfileHash =
@@ -243,6 +243,7 @@ export namespace Models {
     teamId: FieldOutputTypes['__unbound__']['Note']['teamId'];
     title: FieldOutputTypes['__unbound__']['Note']['title'];
     updatedAt: FieldOutputTypes['__unbound__']['Note']['updatedAt'];
+    version: FieldOutputTypes['__unbound__']['Note']['version'];
     author: User;
     team: Team;
     readonly [RelationKeys]?: 'author' | 'team';
@@ -400,6 +401,16 @@ type ContractBase = Omit<
                   readonly dataType: 'sqlite/datetime';
                   readonly codecId: 'sqlite/datetime@1';
                   readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly version: {
+                  readonly dataType: 'sqlite/integer';
+                  readonly codecId: 'sqlite/integer@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'sqlite/integer@1', '1'>;
+                  };
                   readonly many: false;
                 };
               };
@@ -706,6 +717,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/datetime@1' };
               };
+              readonly version: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/integer@1' };
+              };
             };
             readonly relations: {
               readonly author: {
@@ -744,6 +759,7 @@ type ContractBase = Omit<
                 readonly teamId: { readonly column: 'teamId' };
                 readonly title: { readonly column: 'title' };
                 readonly updatedAt: { readonly column: 'updatedAt' };
+                readonly version: { readonly column: 'version' };
               };
             };
           };

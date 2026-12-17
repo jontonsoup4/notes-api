@@ -115,6 +115,20 @@ curl -fsS "$team/notes?search=meeting&page=1&limit=10" -H "$owner_header" | jq .
 
 The last response should have one result with the member's `authorId` and `pagination.total` equal to 1.
 
+### Edit without losing changes
+
+Every new or migrated note starts at version 1. Keep the version from the note you read. Send it in the PATCH body or as `?version=1` on DELETE. A missing or invalid version returns 400. Run this example in the same shell as the workflow above.
+
+```bash
+note=$(curl -fsS "$team/notes" -H "$member_header" | jq -er '.data[0]')
+url="$team/notes/$(jq -r '.id' <<<"$note")"
+patch=$(jq -c '{version, content:"Updated questions"}' <<<"$note")
+edited=$(curl -fsS -X PATCH "$url" -H "$member_header" -H "$json" -d "$patch" | jq -er '.data')
+jq '{title, content, version}' <<<"$edited"
+```
+
+The database checks the team, note ID and version in the write itself. Each successful edit increments the version, even for a single-field change. If two clients submit the same version, only one can save. A stale edit or delete returns `409 VERSION_CONFLICT`. Fetch the note again, reconcile your draft with the latest text and submit the merged change with the new version. Blindly retrying with a newer number could overwrite the other editor's work.
+
 ## Three design decisions
 
 ### 1. SQLite and Prisma
@@ -139,25 +153,25 @@ Each router keeps its short controller functions beside the paths. Services own 
 
 Except for `GET /health`, all paths below start with `/api/v1`. Send JSON bodies with `Content-Type: application/json`. Register first, then log in and send `Authorization: Bearer <token>` on all remaining routes. Expired tokens require a fresh login. Registration and login share a limit of 30 requests per IP per 15 minutes.
 
-| Method | Path                                | Input and successful result                           |
-| ------ | ----------------------------------- | ----------------------------------------------------- |
-| POST   | `/auth/register`                    | `email, password` → 201 public profile                |
-| POST   | `/auth/login`                       | `email, password` → 200 `token, expiresIn` in seconds |
-| GET    | `/auth/me`                          | 200 public profile                                    |
-| POST   | `/teams`                            | `name` → 201 team with creator enrolled as owner      |
-| GET    | `/teams`                            | 200 joined teams                                      |
-| GET    | `/teams/:teamId`                    | 200 team                                              |
-| GET    | `/teams/:teamId/members`            | 200 memberships with role, join date and public user  |
-| POST   | `/teams/:teamId/invitations`        | `email` → 201 `token, expiresAt`                      |
-| POST   | `/teams/:teamId/invitations/accept` | Invitation `token` → 201 membership                   |
-| DELETE | `/teams/:teamId/members/:userId`    | 204 removes the membership                            |
-| POST   | `/teams/:teamId/notes`              | `title, content` → 201 note                           |
-| GET    | `/teams/:teamId/notes`              | Optional `search, page, limit` → 200 page             |
-| GET    | `/teams/:teamId/notes/:noteId`      | 200 note                                              |
-| PATCH  | `/teams/:teamId/notes/:noteId`      | `title`, `content` or both → 200 updated note         |
-| DELETE | `/teams/:teamId/notes/:noteId`      | 204 permanently removes the note                      |
+| Method | Path                                | Input and successful result                                       |
+| ------ | ----------------------------------- | ----------------------------------------------------------------- |
+| POST   | `/auth/register`                    | `email, password` → 201 public profile                            |
+| POST   | `/auth/login`                       | `email, password` → 200 `token, expiresIn` in seconds             |
+| GET    | `/auth/me`                          | 200 public profile                                                |
+| POST   | `/teams`                            | `name` → 201 team with creator enrolled as owner                  |
+| GET    | `/teams`                            | 200 joined teams                                                  |
+| GET    | `/teams/:teamId`                    | 200 team                                                          |
+| GET    | `/teams/:teamId/members`            | 200 memberships with role, join date and public user              |
+| POST   | `/teams/:teamId/invitations`        | `email` → 201 `token, expiresAt`                                  |
+| POST   | `/teams/:teamId/invitations/accept` | Invitation `token` → 201 membership                               |
+| DELETE | `/teams/:teamId/members/:userId`    | 204 removes the membership                                        |
+| POST   | `/teams/:teamId/notes`              | `title, content` → 201 note                                       |
+| GET    | `/teams/:teamId/notes`              | Optional `search, page, limit` → 200 page                         |
+| GET    | `/teams/:teamId/notes/:noteId`      | 200 note                                                          |
+| PATCH  | `/teams/:teamId/notes/:noteId`      | `version` and at least one of `title, content` → 200 updated note |
+| DELETE | `/teams/:teamId/notes/:noteId`      | Required `?version=N` → 204 permanently removes the note          |
 
-Public profiles contain `id, email, createdAt`. A note contains `id, title, content, teamId, authorId, createdAt, updatedAt`. Dates are UTC ISO timestamps. IDs in paths must be UUIDs. The API assigns IDs, roles, authors and timestamps. Unknown body fields and empty patches fail validation.
+Public profiles contain `id, email, createdAt`. A note contains `id, title, content, teamId, authorId, version, createdAt, updatedAt`. Dates are UTC ISO timestamps. IDs in paths must be UUIDs. The API assigns IDs, roles, authors and timestamps. Unknown body fields and empty patches fail validation.
 
 - Emails are trimmed, lowercased and capped at 254 characters. Passwords require at least 10 characters and at most 72 UTF-8 bytes to avoid bcrypt truncation. Hashing uses cost 12.
 - Team names and titles are trimmed and must contain 1–100 and 1–200 characters respectively. Content preserves whitespace and may be empty, up to 50,000 characters. Team names, titles, content and search terms must be well-formed Unicode without NUL characters. The JSON body limit is 256 KiB.
@@ -184,7 +198,7 @@ Validation errors identify the offending field without echoing its value.
 }
 ```
 
-Other errors use the same envelope without `details`. Status codes include 400 for malformed input, 401 for authentication failure, 403 for denied actions within a team, 404 for missing or inaccessible resources, 409 for duplicate emails or memberships, 413 for oversized JSON, 415 for unsupported encodings, 429 for throttling and 500 for unexpected failures.
+Other errors use the same envelope without `details`. Status codes include 400 for malformed input, 401 for authentication failure, 403 for denied actions within a team, 404 for missing or inaccessible resources, 409 for version conflicts, duplicate emails or memberships, 413 for oversized JSON, 415 for unsupported encodings, 429 for throttling and 500 for unexpected failures.
 
 ## Permissions and scope
 
@@ -248,6 +262,7 @@ erDiagram
         string authorId FK
         string title
         string content
+        int version
         datetime createdAt
         datetime updatedAt
     }
@@ -284,7 +299,7 @@ Run `npm run format` to rewrite formatting. Tests need only `npm ci`. Each test 
 
 ## Known limits and next steps
 
-1. **Prevent lost edits first.** Concurrent updates to the same field are last-write-wins. Add a version column and conditional updates so stale editors see a conflict. Add revision history and recoverable deletion once retention and cleanup rules are defined. Current deletion is permanent.
+1. **Recover previous content.** Version checks prevent stale writes, but a valid edit can still erase text. Add revision history and recoverable deletion with explicit retention rules.
 2. **Before public deployment**, verify mailbox ownership, automate private invitation delivery and add revocable sessions with rotating refresh tokens, TLS termination, shared throttling and an audit trail. Today the limit is in memory per process and there is no individual token logout. These controls need session storage, delivery infrastructure and an explicit privacy policy.
 3. **Automate releases** with CI for migrations, lint, types and tests. Add request IDs, latency and error metrics, readiness probes and tested backups before operating a hosted instance. The local assessment has no deployment target.
 4. **Scale on evidence.** Offset pages can shift between requests and substring search can scan a team's notes. Introduce cursor pagination and full-text indexing when collections grow. Measure write contention before paying the operational cost of PostgreSQL.
