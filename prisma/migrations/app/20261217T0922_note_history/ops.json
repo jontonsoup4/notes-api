@@ -1,0 +1,210 @@
+[
+  {
+    "id": "table.NoteRevision",
+    "label": "Create table NoteRevision",
+    "summary": "Creates table NoteRevision with required columns",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "table",
+        "name": "NoteRevision"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"NoteRevision\" does not exist",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "table",
+          "NoteRevision"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"NoteRevision\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"NoteRevision\"",
+        "sql": "CREATE TABLE \"NoteRevision\" (\n  \"archivedAt\" TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),\n  \"archivedById\" TEXT NOT NULL,\n  \"content\" TEXT NOT NULL,\n  \"noteId\" TEXT NOT NULL,\n  \"title\" TEXT NOT NULL,\n  \"version\" INTEGER NOT NULL,\n  PRIMARY KEY (\"noteId\", \"version\"),\n  FOREIGN KEY (\"archivedById\") REFERENCES \"User\" (\"id\") ON DELETE RESTRICT ON UPDATE CASCADE,\n  FOREIGN KEY (\"noteId\") REFERENCES \"Note\" (\"id\") ON DELETE CASCADE ON UPDATE CASCADE\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"NoteRevision\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "table",
+          "NoteRevision"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"NoteRevision\""
+        }
+      },
+      {
+        "description": "verify table \"NoteRevision\" has exactly its columns",
+        "sql": "SELECT (SELECT COUNT(*) FROM pragma_table_info('NoteRevision')) = 6 AND (SELECT COUNT(*) FROM pragma_table_info('NoteRevision') WHERE (name, LOWER(type), \"notnull\", pk) IN (VALUES ('archivedAt', 'text', 1, 0), ('archivedById', 'text', 1, 0), ('content', 'text', 1, 0), ('noteId', 'text', 1, 1), ('title', 'text', 1, 0), ('version', 'integer', 1, 2))) = 6"
+      }
+    ]
+  },
+  {
+    "id": "column.Note.deletedAt",
+    "label": "Add column deletedAt on Note",
+    "summary": "Adds column deletedAt on Note",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "column",
+        "name": "deletedAt",
+        "table": "Note"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"deletedAt\" is missing",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM pragma_table_info(?1) WHERE \"name\" = ?2",
+        "params": [
+          "Note",
+          "deletedAt"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"deletedAt\" on \"Note\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"deletedAt\"",
+        "sql": "ALTER TABLE \"Note\" ADD COLUMN \"deletedAt\" TEXT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"deletedAt\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM pragma_table_info(?1) WHERE \"name\" = ?2",
+        "params": [
+          "Note",
+          "deletedAt"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"deletedAt\" on \"Note\""
+        }
+      },
+      {
+        "description": "verify column \"deletedAt\" on \"Note\" has type TEXT and is optional",
+        "sql": "SELECT COUNT(*) > 0 FROM pragma_table_info('Note') WHERE name = 'deletedAt' AND LOWER(type) = 'text' AND \"notnull\" = 0"
+      }
+    ]
+  },
+  {
+    "id": "index.NoteRevision.NoteRevision_archivedById_idx_d546efc6",
+    "label": "Create index NoteRevision_archivedById_idx_d546efc6 on NoteRevision",
+    "summary": "Creates index NoteRevision_archivedById_idx_d546efc6 on NoteRevision",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "index",
+        "name": "NoteRevision_archivedById_idx_d546efc6",
+        "table": "NoteRevision"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"NoteRevision_archivedById_idx_d546efc6\" is missing",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "NoteRevision_archivedById_idx_d546efc6"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"NoteRevision_archivedById_idx_d546efc6\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"NoteRevision_archivedById_idx_d546efc6\"",
+        "sql": "CREATE INDEX \"NoteRevision_archivedById_idx_d546efc6\" ON \"NoteRevision\" (\"archivedById\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"NoteRevision_archivedById_idx_d546efc6\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "NoteRevision_archivedById_idx_d546efc6"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"NoteRevision_archivedById_idx_d546efc6\""
+        }
+      },
+      {
+        "description": "verify index \"NoteRevision_archivedById_idx_d546efc6\" on \"NoteRevision\" covers (archivedById)",
+        "sql": "SELECT EXISTS (SELECT 1 FROM pragma_index_list('NoteRevision') WHERE name = 'NoteRevision_archivedById_idx_d546efc6' AND \"unique\" = 0) AND (SELECT COUNT(*) FROM pragma_index_info('NoteRevision_archivedById_idx_d546efc6')) = 1 AND (SELECT COUNT(*) FROM pragma_index_info('NoteRevision_archivedById_idx_d546efc6') WHERE (seqno, name) IN (VALUES (0, 'archivedById'))) = 1"
+      }
+    ]
+  },
+  {
+    "id": "index.NoteRevision.NoteRevision_noteId_idx_0612c5b1",
+    "label": "Create index NoteRevision_noteId_idx_0612c5b1 on NoteRevision",
+    "summary": "Creates index NoteRevision_noteId_idx_0612c5b1 on NoteRevision",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "index",
+        "name": "NoteRevision_noteId_idx_0612c5b1",
+        "table": "NoteRevision"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"NoteRevision_noteId_idx_0612c5b1\" is missing",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "NoteRevision_noteId_idx_0612c5b1"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"NoteRevision_noteId_idx_0612c5b1\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"NoteRevision_noteId_idx_0612c5b1\"",
+        "sql": "CREATE INDEX \"NoteRevision_noteId_idx_0612c5b1\" ON \"NoteRevision\" (\"noteId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"NoteRevision_noteId_idx_0612c5b1\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM \"sqlite_master\" WHERE (\"type\" = ?1 AND \"name\" = ?2)",
+        "params": [
+          "index",
+          "NoteRevision_noteId_idx_0612c5b1"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"NoteRevision_noteId_idx_0612c5b1\""
+        }
+      },
+      {
+        "description": "verify index \"NoteRevision_noteId_idx_0612c5b1\" on \"NoteRevision\" covers (noteId)",
+        "sql": "SELECT EXISTS (SELECT 1 FROM pragma_index_list('NoteRevision') WHERE name = 'NoteRevision_noteId_idx_0612c5b1' AND \"unique\" = 0) AND (SELECT COUNT(*) FROM pragma_index_info('NoteRevision_noteId_idx_0612c5b1')) = 1 AND (SELECT COUNT(*) FROM pragma_index_info('NoteRevision_noteId_idx_0612c5b1') WHERE (seqno, name) IN (VALUES (0, 'noteId'))) = 1"
+      }
+    ]
+  }
+]

@@ -36,3 +36,21 @@ noteRouter.delete('/:noteId', async (req, res) => {
   await notes.deleteNote({ teamId, userId: res.locals.user.id }, noteId, version);
   res.sendStatus(204);
 });
+
+noteRouter.get('/:noteId/revisions', async (req, res) => {
+  const { teamId, noteId } = schema.noteParams.parse(req.params);
+  const query = schema.pageQuery.parse(req.query);
+  res.json(await notes.listRevisions({ teamId, userId: res.locals.user.id }, noteId, query));
+});
+
+noteRouter.post('/:noteId/revisions/:revision/restore', async (req, res) => {
+  const { teamId, noteId, revision } = schema.revisionParams.parse(req.params);
+  const { version } = schema.restoreNote.parse(req.body);
+  const note = await notes.restoreNote(
+    { teamId, userId: res.locals.user.id },
+    noteId,
+    revision,
+    version,
+  );
+  res.json({ data: note });
+});

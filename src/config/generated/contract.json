@@ -12,6 +12,10 @@
       "model": "Note",
       "namespace": "__unbound__"
     },
+    "NoteRevision": {
+      "model": "NoteRevision",
+      "namespace": "__unbound__"
+    },
     "Team": {
       "model": "Team",
       "namespace": "__unbound__"
@@ -135,6 +139,13 @@
                   "kind": "scalar"
                 }
               },
+              "deletedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "sqlite/datetime@1",
+                  "kind": "scalar"
+                }
+              },
               "id": {
                 "nullable": false,
                 "type": {
@@ -188,6 +199,21 @@
                   "namespace": "__unbound__"
                 }
               },
+              "revisions": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "noteId"
+                  ]
+                },
+                "to": {
+                  "model": "NoteRevision",
+                  "namespace": "__unbound__"
+                }
+              },
               "team": {
                 "cardinality": "N:1",
                 "nullable": false,
@@ -216,6 +242,9 @@
                 "createdAt": {
                   "column": "createdAt"
                 },
+                "deletedAt": {
+                  "column": "deletedAt"
+                },
                 "id": {
                   "column": "id"
                 },
@@ -234,6 +263,110 @@
               },
               "namespaceId": "__unbound__",
               "table": "Note"
+            }
+          },
+          "NoteRevision": {
+            "fields": {
+              "archivedAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/datetime@1",
+                  "kind": "scalar"
+                }
+              },
+              "archivedById": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "content": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "noteId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "title": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "version": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/integer@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "archivedBy": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "archivedById"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "User",
+                  "namespace": "__unbound__"
+                }
+              },
+              "note": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "noteId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Note",
+                  "namespace": "__unbound__"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "archivedAt": {
+                  "column": "archivedAt"
+                },
+                "archivedById": {
+                  "column": "archivedById"
+                },
+                "content": {
+                  "column": "content"
+                },
+                "noteId": {
+                  "column": "noteId"
+                },
+                "title": {
+                  "column": "title"
+                },
+                "version": {
+                  "column": "version"
+                }
+              },
+              "namespaceId": "__unbound__",
+              "table": "NoteRevision"
             }
           },
           "Team": {
@@ -472,6 +605,21 @@
               }
             },
             "relations": {
+              "archived": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "archivedById"
+                  ]
+                },
+                "to": {
+                  "model": "NoteRevision",
+                  "namespace": "__unbound__"
+                }
+              },
               "memberships": {
                 "cardinality": "1:N",
                 "on": {
@@ -619,6 +767,11 @@
                   },
                   "nullable": false
                 },
+                "deletedAt": {
+                  "codecId": "sqlite/datetime@1",
+                  "dataType": "sqlite/datetime",
+                  "nullable": true
+                },
                 "id": {
                   "codecId": "sqlite/text@1",
                   "dataType": "sqlite/text",
@@ -714,6 +867,113 @@
               "primaryKey": {
                 "columns": [
                   "id"
+                ]
+              },
+              "uniques": []
+            },
+            "NoteRevision": {
+              "columns": {
+                "archivedAt": {
+                  "codecId": "sqlite/datetime@1",
+                  "dataType": "sqlite/datetime",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nullable": false
+                },
+                "archivedById": {
+                  "codecId": "sqlite/text@1",
+                  "dataType": "sqlite/text",
+                  "nullable": false
+                },
+                "content": {
+                  "codecId": "sqlite/text@1",
+                  "dataType": "sqlite/text",
+                  "nullable": false
+                },
+                "noteId": {
+                  "codecId": "sqlite/text@1",
+                  "dataType": "sqlite/text",
+                  "nullable": false
+                },
+                "title": {
+                  "codecId": "sqlite/text@1",
+                  "dataType": "sqlite/text",
+                  "nullable": false
+                },
+                "version": {
+                  "codecId": "sqlite/integer@1",
+                  "dataType": "sqlite/integer",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "NoteRevision_archivedById_idx_d546efc6"
+                  },
+                  "onDelete": "restrict",
+                  "onUpdate": "cascade",
+                  "source": {
+                    "columns": [
+                      "archivedById"
+                    ],
+                    "namespaceId": "__unbound__",
+                    "tableName": "NoteRevision"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "__unbound__",
+                    "tableName": "User"
+                  }
+                },
+                {
+                  "index": {
+                    "name": "NoteRevision_noteId_idx_0612c5b1"
+                  },
+                  "onDelete": "cascade",
+                  "onUpdate": "cascade",
+                  "source": {
+                    "columns": [
+                      "noteId"
+                    ],
+                    "namespaceId": "__unbound__",
+                    "tableName": "NoteRevision"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "__unbound__",
+                    "tableName": "Note"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "archivedById"
+                  ],
+                  "name": "NoteRevision_archivedById_idx_d546efc6",
+                  "prefix": "NoteRevision_archivedById_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "noteId"
+                  ],
+                  "name": "NoteRevision_noteId_idx_0612c5b1",
+                  "prefix": "NoteRevision_noteId_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "noteId",
+                  "version"
                 ]
               },
               "uniques": []
@@ -927,10 +1187,10 @@
         "id": "__unbound__"
       }
     },
-    "storageHash": "f83864f6d7178d8844328ced94c7503e70c2911eb632abe0ef02527b4b7607a9"
+    "storageHash": "35c15d2ca8ef2b201266455a7fed5aab7290010ee6d7eed34bda50299620e5db"
   },
   "execution": {
-    "executionHash": "21253c28543bb2740597a8517e1ff1a1837fb97d9e0e99abd3717ade92a4b9d0",
+    "executionHash": "97be82d528b3f68ece23d36b2e34b8a2ba2eabf8d61f5879d3a19a2a216c25ad",
     "mutations": {
       "defaults": [
         {
@@ -967,6 +1227,17 @@
           "ref": {
             "entry": "Note",
             "field": "updatedAt",
+            "namespace": "__unbound__"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "timestampNow",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "NoteRevision",
+            "field": "archivedAt",
             "namespace": "__unbound__"
           }
         },

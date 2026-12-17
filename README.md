@@ -1,6 +1,6 @@
 # Collaborative Notes API
 
-A local REST service for small teams. Each team has one owner, a membership list and shared plain-text notes. Members can edit each other's work. The original author and team owner can delete it.
+A local REST service for small teams. Each team has one owner, a membership list and shared plain-text notes. Members can edit each other's work and recover earlier revisions. The original author and team owner can delete and recover entire notes.
 
 Built with Node.js 24, strict TypeScript, Express 5, SQLite, Prisma 8, Zod, bcryptjs and signed JWTs. Vitest and Supertest exercise the HTTP API against migrated SQLite databases.
 
@@ -117,7 +117,7 @@ The last response should have one result with the member's `authorId` and `pagin
 
 ### Edit without losing changes
 
-Every new or migrated note starts at version 1. Keep the version from the note you read. Send it in the PATCH body or as `?version=1` on DELETE. A missing or invalid version returns 400. Run this example in the same shell as the workflow above.
+New notes and notes upgrading from an unversioned schema start at version 1. Keep the version from the note you read. Send it in the PATCH body or as `?version=1` on DELETE. A missing or invalid version returns 400. Run this example in the same shell as the workflow above.
 
 ```bash
 note=$(curl -fsS "$team/notes" -H "$member_header" | jq -er '.data[0]')
@@ -127,7 +127,21 @@ edited=$(curl -fsS -X PATCH "$url" -H "$member_header" -H "$json" -d "$patch" | 
 jq '{title, content, version}' <<<"$edited"
 ```
 
-The database checks the team, note ID and version in the write itself. Each successful edit increments the version, even for a single-field change. If two clients submit the same version, only one can save. A stale edit or delete returns `409 VERSION_CONFLICT`. Fetch the note again, reconcile your draft with the latest text and submit the merged change with the new version. Blindly retrying with a newer number could overwrite the other editor's work.
+The database checks the team, note ID and version in the write itself. Each successful edit increments the version, even for a single-field change. If two clients submit the same version, only one can save. A stale edit, delete or restore on an active note returns `409 VERSION_CONFLICT`. Fetch the note again, reconcile your draft with the latest text and submit the merged change with the new version. Blindly retrying with a newer number could overwrite the other editor's work.
+
+### Recover a previous version
+
+Continue the example above. The first edit saved the original title and content as revision 1. Restoring it creates version 3 and preserves version 2 in history.
+
+```bash
+history=$(curl -fsS "$url/revisions" -H "$member_header")
+jq '.data' <<<"$history"
+restore=$(jq -c '{version:.currentVersion}' <<<"$history")
+curl -fsS -X POST "$url/revisions/1/restore" -H "$member_header" -H "$json" \
+  -d "$restore" | jq '.data | {title, content, version}'
+```
+
+To recover a deleted note, find its ID and current version in `GET /teams/:teamId/notes?deleted=true`. Use the same history and restore calls with that ID. Choose the first revision in the list to recover the last active text. Only the original author and team owner can see or recover deleted notes, and both need current membership.
 
 ## Three design decisions
 
@@ -139,7 +153,7 @@ SQLite serializes writes. Long searches in transactions can delay other requests
 
 ### 2. Team access with durable authorship
 
-I kept authorship separate from membership so removing a teammate preserves their notes and immediately ends their access. The owner can still delete those notes. Shared editing lets members replace all of a note's text, so restricting deletion protects the record and its attribution but cannot recover previous content.
+I kept authorship separate from membership so removing a teammate preserves their notes and immediately ends their access. The owner can still delete those notes. A member can replace the entire text in one edit. I chose full snapshots because recovery takes a single lookup and works even if an older revision is later pruned. The tradeoff is an extra write and storage proportional to the size of each saved note.
 
 I chose a separate invitation token because anyone can register an email address here. Claiming a teammate's email alone cannot grant access. The owner must deliver the token privately, which is practical for a local demo but shifts the responsibility for identifying the recipient to the owner.
 
@@ -153,29 +167,35 @@ Each router keeps its short controller functions beside the paths. Services own 
 
 Except for `GET /health`, all paths below start with `/api/v1`. Send JSON bodies with `Content-Type: application/json`. Register first, then log in and send `Authorization: Bearer <token>` on all remaining routes. Expired tokens require a fresh login. Registration and login share a limit of 30 requests per IP per 15 minutes.
 
-| Method | Path                                | Input and successful result                                       |
-| ------ | ----------------------------------- | ----------------------------------------------------------------- |
-| POST   | `/auth/register`                    | `email, password` → 201 public profile                            |
-| POST   | `/auth/login`                       | `email, password` → 200 `token, expiresIn` in seconds             |
-| GET    | `/auth/me`                          | 200 public profile                                                |
-| POST   | `/teams`                            | `name` → 201 team with creator enrolled as owner                  |
-| GET    | `/teams`                            | 200 joined teams                                                  |
-| GET    | `/teams/:teamId`                    | 200 team                                                          |
-| GET    | `/teams/:teamId/members`            | 200 memberships with role, join date and public user              |
-| POST   | `/teams/:teamId/invitations`        | `email` → 201 `token, expiresAt`                                  |
-| POST   | `/teams/:teamId/invitations/accept` | Invitation `token` → 201 membership                               |
-| DELETE | `/teams/:teamId/members/:userId`    | 204 removes the membership                                        |
-| POST   | `/teams/:teamId/notes`              | `title, content` → 201 note                                       |
-| GET    | `/teams/:teamId/notes`              | Optional `search, page, limit` → 200 page                         |
-| GET    | `/teams/:teamId/notes/:noteId`      | 200 note                                                          |
-| PATCH  | `/teams/:teamId/notes/:noteId`      | `version` and at least one of `title, content` → 200 updated note |
-| DELETE | `/teams/:teamId/notes/:noteId`      | Required `?version=N` → 204 permanently removes the note          |
+| Method | Path                                                       | Input and successful result                                         |
+| ------ | ---------------------------------------------------------- | ------------------------------------------------------------------- |
+| POST   | `/auth/register`                                           | `email, password` → 201 public profile                              |
+| POST   | `/auth/login`                                              | `email, password` → 200 `token, expiresIn` in seconds               |
+| GET    | `/auth/me`                                                 | 200 public profile                                                  |
+| POST   | `/teams`                                                   | `name` → 201 team with creator enrolled as owner                    |
+| GET    | `/teams`                                                   | 200 joined teams                                                    |
+| GET    | `/teams/:teamId`                                           | 200 team                                                            |
+| GET    | `/teams/:teamId/members`                                   | 200 memberships with role, join date and public user                |
+| POST   | `/teams/:teamId/invitations`                               | `email` → 201 `token, expiresAt`                                    |
+| POST   | `/teams/:teamId/invitations/accept`                        | Invitation `token` → 201 membership                                 |
+| DELETE | `/teams/:teamId/members/:userId`                           | 204 removes the membership                                          |
+| POST   | `/teams/:teamId/notes`                                     | `title, content` → 201 note                                         |
+| GET    | `/teams/:teamId/notes`                                     | Optional `search, page, limit, deleted` → 200 page                  |
+| GET    | `/teams/:teamId/notes/:noteId`                             | 200 note                                                            |
+| PATCH  | `/teams/:teamId/notes/:noteId`                             | `version` and at least one of `title, content` → 200 updated note   |
+| DELETE | `/teams/:teamId/notes/:noteId`                             | Required `?version=N` → 204 moves the note to trash                 |
+| GET    | `/teams/:teamId/notes/:noteId/revisions`                   | Optional `page, limit` → 200 previous versions and `currentVersion` |
+| POST   | `/teams/:teamId/notes/:noteId/revisions/:revision/restore` | Current `version` in JSON → 200 restored note                       |
 
-Public profiles contain `id, email, createdAt`. A note contains `id, title, content, teamId, authorId, version, createdAt, updatedAt`. Dates are UTC ISO timestamps. IDs in paths must be UUIDs. The API assigns IDs, roles, authors and timestamps. Unknown body fields and empty patches fail validation.
+Public profiles contain `id, email, createdAt`. A note contains `id, title, content, teamId, authorId, version, createdAt, updatedAt, deletedAt`. Dates are UTC ISO timestamps. Team, user and note IDs are UUIDs. Revision numbers are positive integers. The API assigns IDs, roles, authors and timestamps. Unknown body fields and empty patches fail validation.
 
 - Emails are trimmed, lowercased and capped at 254 characters. Passwords require at least 10 characters and at most 72 UTF-8 bytes to avoid bcrypt truncation. Hashing uses cost 12.
 - Team names and titles are trimmed and must contain 1–100 and 1–200 characters respectively. Content preserves whitespace and may be empty, up to 50,000 characters. Team names, titles, content and search terms must be well-formed Unicode without NUL characters. The JSON body limit is 256 KiB.
-- Search accepts 1–200 trimmed characters. Prisma uses SQLite `LIKE` on title or content with ASCII case folding. `%` and `_` act as pattern wildcards. Results sort by `updatedAt DESC, id ASC`. Pages start at 1 and run up to 1,000,000. Limit defaults to 20 and ranges from 1 to 100. Only these three query keys are accepted on the note list.
+- Search accepts 1–200 trimmed characters. Prisma uses SQLite `LIKE` on title or content with ASCII case folding. `%` and `_` act as pattern wildcards. Results sort by `updatedAt DESC, id ASC`. Pages start at 1 and run up to 1,000,000. Limit defaults to 20 and ranges from 1 to 100. The note list defaults to `deleted=false`. Set `deleted=true` to search only accessible deleted notes. Ordinary note reads, edits and deletes return 404 for deleted notes.
+
+**Revision history** lists prior active versions newest first. Each entry includes `noteId, version, title, content, archivedAt, archivedById`. The archive fields record when and by whom the previous text was replaced or deleted. A new note starts with empty history. Migration preserves existing notes and cannot reconstruct earlier edits.
+
+Edits, deletions and restores increment the current version. The conditional update and snapshot commit together. Restoring copies the chosen title and content into the same note, retains authorship and clears `deletedAt`. A deleted state has a version for conflict checks but adds no duplicate text to history, so revision numbers can have gaps. The restore URL identifies the historical version to read. The body identifies the current version to replace.
 
 Success responses wrap the result in `data`. Deletion returns an empty body. A page beyond the last match returns an empty array with the original totals.
 
@@ -186,14 +206,14 @@ Success responses wrap the result in `data`. Deletion returns an empty body. A p
 }
 ```
 
-Validation errors identify the offending field without echoing its value.
+Validation errors give a field path, machine-readable code and corrective message without echoing field values. `$` refers to the whole input. Up to ten unsupported fields are reported, with unusual or oversized names shown as `$`.
 
 ```json
 {
   "error": {
     "code": "VALIDATION_ERROR",
     "message": "Invalid request data",
-    "details": [{ "path": "title", "code": "too_small" }]
+    "details": [{ "path": "title", "code": "too_small", "message": "Provide a non-blank title." }]
   }
 }
 ```
@@ -202,13 +222,13 @@ Other errors use the same envelope without `details`. Status codes include 400 f
 
 ## Permissions and scope
 
-| Operation                            | Owner | Member   | Signed-in outsider |
-| ------------------------------------ | ----- | -------- | ------------------ |
-| View team, roster and notes          | Yes   | Yes      | 404                |
-| Create or edit a note                | Yes   | Yes      | 404                |
-| Delete a note                        | Any   | Own only | 404                |
-| Invite a teammate or remove a member | Yes   | 403      | 404                |
-| Remove the owner                     | 403   | 403      | 404                |
+| Operation                              | Owner | Member   | Signed-in outsider |
+| -------------------------------------- | ----- | -------- | ------------------ |
+| View team, roster and notes            | Yes   | Yes      | 404                |
+| Create, edit or restore an active note | Yes   | Yes      | 404                |
+| Delete a note or recover it from trash | Any   | Own only | 404                |
+| Invite a teammate or remove a member   | Yes   | 403      | 404                |
+| Remove the owner                       | 403   | 403      | 404                |
 
 Anyone signed in can create a team. Members see each other's email addresses. Registration does not verify mailbox ownership. Treat email addresses as account labels. This local service has no mail delivery, ownership transfer, self-removal, user deletion or team deletion endpoint.
 
@@ -230,6 +250,8 @@ erDiagram
     Team ||--o{ Invitation : issues
     Team ||--o{ Note : contains
     User ||--o{ Note : authors
+    Note ||--o{ NoteRevision : retains
+    User ||--o{ NoteRevision : archives
     User {
         string id PK
         string email UK
@@ -256,6 +278,14 @@ erDiagram
         string tokenHash
         datetime expiresAt
     }
+    NoteRevision {
+        string noteId PK, FK
+        int version PK
+        string title
+        string content
+        string archivedById FK
+        datetime archivedAt
+    }
     Note {
         string id PK
         string teamId FK
@@ -263,6 +293,7 @@ erDiagram
         string title
         string content
         int version
+        datetime deletedAt
         datetime createdAt
         datetime updatedAt
     }
@@ -299,7 +330,7 @@ Run `npm run format` to rewrite formatting. Tests need only `npm ci`. Each test 
 
 ## Known limits and next steps
 
-1. **Recover previous content.** Version checks prevent stale writes, but a valid edit can still erase text. Add revision history and recoverable deletion with explicit retention rules.
+1. **Set retention rules.** The local service retains deleted notes and prior versions indefinitely. Removing sensitive text from an active note leaves it in history, accessible to current and future members. Define retention periods, storage quotas and permanent erasure before hosting.
 2. **Before public deployment**, verify mailbox ownership, automate private invitation delivery and add revocable sessions with rotating refresh tokens, TLS termination, shared throttling and an audit trail. Today the limit is in memory per process and there is no individual token logout. These controls need session storage, delivery infrastructure and an explicit privacy policy.
 3. **Automate releases** with CI for migrations, lint, types and tests. Add request IDs, latency and error metrics, readiness probes and tested backups before operating a hosted instance. The local assessment has no deployment target.
 4. **Scale on evidence.** Offset pages can shift between requests and substring search can scan a team's notes. Introduce cursor pagination and full-text indexing when collections grow. Measure write contention before paying the operational cost of PostgreSQL.

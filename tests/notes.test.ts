@@ -17,6 +17,7 @@ test('member creates, reads, edits and deletes a note with server-assigned ident
     teamId: id,
     authorId: actor.id,
     version: 1,
+    deletedAt: null,
     createdAt: expect.any(String),
     updatedAt: expect.any(String),
   });
@@ -265,4 +266,40 @@ test('versions are assigned by the server and required for edits and deletion', 
   await api.delete(path).auth(owner.token, bearer).expect(400);
   await api.delete(path).auth(owner.token, bearer).query({ version: 0 }).expect(400);
   await api.get(path).auth(owner.token, bearer).expect(200, created.body);
+});
+
+test('validation explains missing versions, empty edits and unsupported fields without reflecting values', async () => {
+  const { owner, notes } = await team();
+  const path = notes + '/' + randomUUID();
+  const invalid = async (body: object) => {
+    const res = await api.patch(path).auth(owner.token, bearer).send(body).expect(400);
+    expect(res.text).not.toContain('sensitive');
+    return res.body.error.details;
+  };
+  expect(await invalid({ content: 'sensitive' })).toContainEqual({
+    path: 'version',
+    code: 'invalid_type',
+    message: 'Provide the current note version as a positive integer.',
+  });
+  expect(await invalid({ version: 1 })).toContainEqual({
+    path: '$',
+    code: 'custom',
+    message: 'Provide a title, content or both.',
+  });
+  expect(await invalid({ version: 1, title: ' ', authorId: 'sensitive' })).toEqual(
+    expect.arrayContaining([
+      { path: 'title', code: 'too_small', message: 'Provide a non-blank title.' },
+      { path: 'authorId', code: 'unrecognized_keys', message: 'Remove this unsupported field.' },
+    ]),
+  );
+  const malformed = await api
+    .get(notes)
+    .auth(owner.token, bearer)
+    .query({ page: 'sensitive' })
+    .expect(400);
+  expect(malformed.text).not.toContain('sensitive');
+  expect(malformed.body.error.details[0]).toMatchObject({
+    path: 'page',
+    message: expect.stringContaining('positive integer'),
+  });
 });

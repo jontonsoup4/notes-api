@@ -2,10 +2,42 @@ import type { ErrorRequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { ApiError } from '../utils/errors.js';
 
+function validationDetails(error: ZodError) {
+  return error.issues.flatMap<{ path: string; code: string; message: string }>((issue) => {
+    const path = issue.path.join('.') || '$';
+    const code = issue.code;
+    if (code === 'unrecognized_keys') {
+      // Zod's default message quotes every client-supplied key.
+      return issue.keys.slice(0, 10).map((key) => ({
+        path: /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key) ? key : path,
+        code,
+        message: 'Remove this unsupported field.',
+      }));
+    }
+    if (path === 'version') {
+      return [{ path, code, message: 'Provide the current note version as a positive integer.' }];
+    }
+    // Only expose messages for schema checks that describe constraints without values.
+    let message = 'Check this field.';
+    switch (issue.code) {
+      case 'invalid_type':
+        message = `Expected ${issue.expected}.`;
+        break;
+      case 'too_small':
+      case 'too_big':
+      case 'invalid_format':
+      case 'invalid_value':
+      case 'custom':
+        message = issue.message;
+    }
+    return [{ path, code, message }];
+  });
+}
+
 export const handleErrors: ErrorRequestHandler = (err: unknown, _req, res, next) => {
   if (res.headersSent) return next(err);
   if (err instanceof ZodError) {
-    const details = err.issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code }));
+    const details = validationDetails(err);
     res
       .status(400)
       .json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid request data', details } });

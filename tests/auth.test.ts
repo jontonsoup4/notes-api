@@ -107,3 +107,14 @@ test('unknown routes and malformed path encoding use JSON errors', async () => {
     .expect(400)
     .expect('Content-Type', /json/);
 });
+
+test('password validation explains the byte limit without disclosing credentials', async () => {
+  const secret = 'é'.repeat(37);
+  const result = await api.post(registration).send({ email, password: secret }).expect(400);
+  expect(result.text).not.toContain(secret);
+  expect(result.body.error.details).toContainEqual({
+    path: 'password',
+    code: 'custom',
+    message: 'Password must fit within 72 UTF-8 bytes',
+  });
+});

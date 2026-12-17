@@ -16,9 +16,9 @@ import type {
 } from '@prisma/orm-sqlite/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'f83864f6d7178d8844328ced94c7503e70c2911eb632abe0ef02527b4b7607a9'>;
+  StorageHashBase<'35c15d2ca8ef2b201266455a7fed5aab7290010ee6d7eed34bda50299620e5db'>;
 export type ExecutionHash =
-  ExecutionHashBase<'21253c28543bb2740597a8517e1ff1a1837fb97d9e0e99abd3717ade92a4b9d0'>;
+  ExecutionHashBase<'97be82d528b3f68ece23d36b2e34b8a2ba2eabf8d61f5879d3a19a2a216c25ad'>;
 export type ProfileHash =
   ProfileHashBase<'357fbac0a0cecb0c2788ca86b5b7cbba92d4ecb7ea5d11531a4492675188cd2b'>;
 
@@ -239,14 +239,27 @@ export namespace Models {
     authorId: FieldOutputTypes['__unbound__']['Note']['authorId'];
     content: FieldOutputTypes['__unbound__']['Note']['content'];
     createdAt: FieldOutputTypes['__unbound__']['Note']['createdAt'];
+    deletedAt: FieldOutputTypes['__unbound__']['Note']['deletedAt'];
     id: FieldOutputTypes['__unbound__']['Note']['id'];
     teamId: FieldOutputTypes['__unbound__']['Note']['teamId'];
     title: FieldOutputTypes['__unbound__']['Note']['title'];
     updatedAt: FieldOutputTypes['__unbound__']['Note']['updatedAt'];
     version: FieldOutputTypes['__unbound__']['Note']['version'];
     author: User;
+    revisions: NoteRevision[];
     team: Team;
-    readonly [RelationKeys]?: 'author' | 'team';
+    readonly [RelationKeys]?: 'author' | 'revisions' | 'team';
+  };
+  export type NoteRevision = {
+    archivedAt: FieldOutputTypes['__unbound__']['NoteRevision']['archivedAt'];
+    archivedById: FieldOutputTypes['__unbound__']['NoteRevision']['archivedById'];
+    content: FieldOutputTypes['__unbound__']['NoteRevision']['content'];
+    noteId: FieldOutputTypes['__unbound__']['NoteRevision']['noteId'];
+    title: FieldOutputTypes['__unbound__']['NoteRevision']['title'];
+    version: FieldOutputTypes['__unbound__']['NoteRevision']['version'];
+    archivedBy: User;
+    note: Note;
+    readonly [RelationKeys]?: 'archivedBy' | 'note';
   };
   export type Team = {
     createdAt: FieldOutputTypes['__unbound__']['Team']['createdAt'];
@@ -274,15 +287,17 @@ export namespace Models {
     id: FieldOutputTypes['__unbound__']['User']['id'];
     passwordHash: FieldOutputTypes['__unbound__']['User']['passwordHash'];
     updatedAt: FieldOutputTypes['__unbound__']['User']['updatedAt'];
+    archived: NoteRevision[];
     memberships: TeamMember[];
     notes: Note[];
-    readonly [RelationKeys]?: 'memberships' | 'notes';
+    readonly [RelationKeys]?: 'archived' | 'memberships' | 'notes';
   };
 }
 
 export declare const models: {
   Invitation: Models.Invitation;
   Note: Models.Note;
+  NoteRevision: Models.NoteRevision;
   Team: Models.Team;
   TeamMember: Models.TeamMember;
   User: Models.User;
@@ -379,6 +394,12 @@ type ContractBase = Omit<
                   readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
                   readonly many: false;
                 };
+                readonly deletedAt: {
+                  readonly dataType: 'sqlite/datetime';
+                  readonly codecId: 'sqlite/datetime@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly id: {
                   readonly dataType: 'sqlite/text';
                   readonly codecId: 'sqlite/text@1';
@@ -452,6 +473,89 @@ type ContractBase = Omit<
                   readonly target: {
                     readonly namespaceId: '__unbound__' & NamespaceId;
                     readonly tableName: 'Team';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
+            readonly NoteRevision: {
+              columns: {
+                readonly archivedAt: {
+                  readonly dataType: 'sqlite/datetime';
+                  readonly codecId: 'sqlite/datetime@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                  readonly many: false;
+                };
+                readonly archivedById: {
+                  readonly dataType: 'sqlite/text';
+                  readonly codecId: 'sqlite/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly content: {
+                  readonly dataType: 'sqlite/text';
+                  readonly codecId: 'sqlite/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly noteId: {
+                  readonly dataType: 'sqlite/text';
+                  readonly codecId: 'sqlite/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly title: {
+                  readonly dataType: 'sqlite/text';
+                  readonly codecId: 'sqlite/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly version: {
+                  readonly dataType: 'sqlite/integer';
+                  readonly codecId: 'sqlite/integer@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['noteId', 'version'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'NoteRevision_archivedById_idx_d546efc6';
+                  readonly prefix: 'NoteRevision_archivedById_idx';
+                  readonly columns: readonly ['archivedById'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'NoteRevision_noteId_idx_0612c5b1';
+                  readonly prefix: 'NoteRevision_noteId_idx';
+                  readonly columns: readonly ['noteId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: '__unbound__' & NamespaceId;
+                    readonly tableName: 'NoteRevision';
+                    readonly columns: readonly ['archivedById'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: '__unbound__' & NamespaceId;
+                    readonly tableName: 'User';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: '__unbound__' & NamespaceId;
+                    readonly tableName: 'NoteRevision';
+                    readonly columns: readonly ['noteId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: '__unbound__' & NamespaceId;
+                    readonly tableName: 'Note';
                     readonly columns: readonly ['id'];
                   };
                 },
@@ -632,6 +736,10 @@ type ContractBase = Omit<
       readonly model: 'Invitation';
     };
     readonly Note: { readonly namespace: '__unbound__' & NamespaceId; readonly model: 'Note' };
+    readonly NoteRevision: {
+      readonly namespace: '__unbound__' & NamespaceId;
+      readonly model: 'NoteRevision';
+    };
     readonly Team: { readonly namespace: '__unbound__' & NamespaceId; readonly model: 'Team' };
     readonly TeamMember: {
       readonly namespace: '__unbound__' & NamespaceId;
@@ -701,6 +809,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/datetime@1' };
               };
+              readonly deletedAt: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/datetime@1' };
+              };
               readonly id: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/text@1' };
@@ -735,6 +847,17 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['id'];
                 };
               };
+              readonly revisions: {
+                readonly to: {
+                  readonly namespace: '__unbound__' & NamespaceId;
+                  readonly model: 'NoteRevision';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['noteId'];
+                };
+              };
               readonly team: {
                 readonly to: {
                   readonly namespace: '__unbound__' & NamespaceId;
@@ -755,10 +878,77 @@ type ContractBase = Omit<
                 readonly authorId: { readonly column: 'authorId' };
                 readonly content: { readonly column: 'content' };
                 readonly createdAt: { readonly column: 'createdAt' };
+                readonly deletedAt: { readonly column: 'deletedAt' };
                 readonly id: { readonly column: 'id' };
                 readonly teamId: { readonly column: 'teamId' };
                 readonly title: { readonly column: 'title' };
                 readonly updatedAt: { readonly column: 'updatedAt' };
+                readonly version: { readonly column: 'version' };
+              };
+            };
+          };
+          readonly NoteRevision: {
+            readonly fields: {
+              readonly archivedAt: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/datetime@1' };
+              };
+              readonly archivedById: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/text@1' };
+              };
+              readonly content: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/text@1' };
+              };
+              readonly noteId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/text@1' };
+              };
+              readonly title: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/text@1' };
+              };
+              readonly version: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/integer@1' };
+              };
+            };
+            readonly relations: {
+              readonly archivedBy: {
+                readonly to: {
+                  readonly namespace: '__unbound__' & NamespaceId;
+                  readonly model: 'User';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['archivedById'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+              readonly note: {
+                readonly to: {
+                  readonly namespace: '__unbound__' & NamespaceId;
+                  readonly model: 'Note';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['noteId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'NoteRevision';
+              readonly namespaceId: '__unbound__';
+              readonly fields: {
+                readonly archivedAt: { readonly column: 'archivedAt' };
+                readonly archivedById: { readonly column: 'archivedById' };
+                readonly content: { readonly column: 'content' };
+                readonly noteId: { readonly column: 'noteId' };
+                readonly title: { readonly column: 'title' };
                 readonly version: { readonly column: 'version' };
               };
             };
@@ -913,6 +1103,17 @@ type ContractBase = Omit<
               };
             };
             readonly relations: {
+              readonly archived: {
+                readonly to: {
+                  readonly namespace: '__unbound__' & NamespaceId;
+                  readonly model: 'NoteRevision';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['archivedById'];
+                };
+              };
               readonly memberships: {
                 readonly to: {
                   readonly namespace: '__unbound__' & NamespaceId;
@@ -1007,6 +1208,14 @@ type ContractBase = Omit<
           readonly ref: {
             readonly entry: 'Note';
             readonly field: 'updatedAt';
+            readonly namespace: '__unbound__';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'timestampNow'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'NoteRevision';
+            readonly field: 'archivedAt';
             readonly namespace: '__unbound__';
           };
         },

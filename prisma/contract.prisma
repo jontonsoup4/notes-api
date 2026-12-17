@@ -13,6 +13,7 @@ model User {
   updatedAt    temporal.UpdatedAt
   memberships  TeamMember[]
   notes        Note[]
+  archived     NoteRevision[]
 }
 
 model Team {
@@ -47,6 +48,8 @@ model Note {
   title     String
   content   String
   version   Int                @default(1)
+  deletedAt DateTime?
+  revisions NoteRevision[]
   createdAt DateTime           @default(now()) @onCreate(now())
   updatedAt temporal.UpdatedAt
   team      Team               @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: Cascade)
@@ -64,4 +67,17 @@ model Invitation {
   team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@id([teamId, email])
+}
+
+model NoteRevision {
+  noteId       String
+  version      Int
+  title        String
+  content      String
+  archivedAt   DateTime @default(now()) @onCreate(now())
+  archivedById String
+  note         Note     @relation(fields: [noteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  archivedBy   User     @relation(fields: [archivedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([noteId, version])
 }
