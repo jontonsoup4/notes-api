@@ -1,9 +1,9 @@
-import { authenticate } from './middleware/auth';
-import { teamRouter } from './modules/teams/teams.routes';
 import express from 'express';
 import helmet from 'helmet';
+import { authenticate } from './middleware/auth';
 import { handleErrors } from './middleware/errors';
 import { authRouter } from './modules/auth/auth.routes';
+import { teamRouter } from './modules/teams/teams.routes';
 import { notFound } from './utils/errors';
 
 export function createApp() {

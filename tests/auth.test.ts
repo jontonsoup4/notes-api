@@ -94,3 +94,15 @@ test('limits registration and login together', async () => {
   for (let i = 0; i < 30; i++) await limited.post(login).send({}).expect(400);
   await limited.post(registration).send({}).expect(429).expect('Retry-After', /\d+/);
 });
+
+test('unknown routes and malformed path encoding use JSON errors', async () => {
+  await api
+    .get('/unknown')
+    .expect(404, { error: { code: 'NOT_FOUND', message: 'Resource not found' } });
+  const actor = await user();
+  await api
+    .get('/api/v1/teams/%FF')
+    .auth(actor.token, { type: 'bearer' })
+    .expect(400)
+    .expect('Content-Type', /json/);
+});

@@ -1,3 +1,4 @@
+import { db } from '../src/config/db';
 import { randomUUID } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { api, member, team, teams, user } from './fixtures';
@@ -118,4 +119,15 @@ test('rejects invalid names, role injection and malformed IDs', async () => {
     .delete(members + '/bad-id')
     .auth(owner.token, bearer)
     .expect(400);
+});
+
+test('SQLite rejects a second owner even outside the HTTP layer', async () => {
+  const { id } = await team();
+  const other = await user();
+  await expect(
+    db.teamMember.create({
+      data: { teamId: id, userId: other.id, role: 'OWNER' },
+    }),
+  ).rejects.toMatchObject({ code: 'P2002' });
+  expect(await db.teamMember.count({ where: { teamId: id } })).toBe(1);
 });

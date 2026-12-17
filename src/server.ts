@@ -2,7 +2,7 @@ import { db } from './config/db';
 import { env } from './config/env';
 import { createApp } from './app';
 
-const server = createApp().listen(env.PORT, () => {
+const server = createApp().listen(env.PORT, '127.0.0.1', () => {
   console.log('Notes API listening on port', env.PORT);
 });
 

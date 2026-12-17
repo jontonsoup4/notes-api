@@ -1,5 +1,5 @@
-import { noteRouter } from '../notes/notes.routes';
 import { Router } from 'express';
+import { noteRouter } from '../notes/notes.routes';
 import * as schema from './teams.schema';
 import * as teams from './teams.service';
 
