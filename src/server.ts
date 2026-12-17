@@ -1,3 +1,4 @@
+import { db } from './config/db';
 import { env } from './config/env';
 import { app } from './app';
 
@@ -10,6 +11,7 @@ function shutdown() {
   deadline.unref();
   server.close((error) => {
     if (error) process.exitCode = 1;
+    void db.$disconnect().catch(() => { process.exitCode = 1; });
   });
 }
 
