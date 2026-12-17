@@ -40,22 +40,6 @@ Seeding is optional. It runs in one transaction, skips any database with users a
 | ben@example.com | Member  | Member  |
 | cam@example.com | —       | Owner   |
 
-### Import an existing database
-
-Prisma 8 uses a new migration history and stores SQLite timestamps as ISO text. To upgrade this project's Prisma 6 database, stop the API and back up the old file. Keep your existing `.env` and signing key. Set `DATABASE_URL=file:./dev-v8.db` in `.env` to target a **new, empty file**. Check for a shell override before continuing.
-
-For an old database at `prisma/dev.db`, run the following from the project root. Skip the seed step.
-
-```sh
-npm ci
-npm run db:migrate
-npm run db:import -- prisma/dev.db
-npx prisma db verify
-npm run dev
-```
-
-The import reads the old file in read-only mode and copies users, password hashes, teams, memberships and notes in one transaction. It preserves IDs, converts timestamps and refuses to merge into a populated destination. Sign in and check your teams and notes before retiring the original file.
-
 ### Change the Prisma contract
 
 This project pins the Prisma CLI to `8.0.0-rc.43` and the `@prisma/orm-*` packages to `8.0.0-rc.28`. Prisma 8 is a release candidate and SQLite support is in Early Access. Check [Prisma's versioning guidance](https://www.prisma.io/docs/versioning-and-support) before upgrading these packages together.
