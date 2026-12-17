@@ -6,9 +6,10 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { teamRouter } from './modules/teams/teams.routes.js';
 import { notFound } from './utils/errors.js';
 
-export function createApp() {
+export function createApp(demoRoot = 'dist/demo') {
   const app = express();
   app.use(helmet());
+  app.use('/demo', express.static(demoRoot));
   app.use(express.json({ limit: '256kb' }));
   app.get('/health', (_req, res) => {
     res.json({ data: { status: 'ok' } });

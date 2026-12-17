@@ -18,6 +18,18 @@ npm run dev
 
 Open a second terminal and run `curl -fsS http://127.0.0.1:3000/health`. Expect `{"data":{"status":"ok"}}`. This checks process liveness only. The server listens on loopback. Stop it with Ctrl+C. To run compiled JavaScript, use `npm run build` followed by `npm start`. On SIGINT or SIGTERM the server stops accepting requests, drains connections and disconnects Prisma, with a ten-second deadline.
 
+### Test all 18 endpoints in your browser
+
+Open [Folio at /demo/](http://127.0.0.1:3000/demo/) on the API port. Express serves a small Vite and React app on the same origin. **Use test data.** Actions change the configured database. The app stores the login token in the tab's session storage.
+
+1. Create an account to exercise registration, login and profile lookup. Alternatively, select a seeded email and enter the `DEMO_PASSWORD` used when seeding. Click the connection badge to repeat the health check or your email to reload your profile.
+2. Create a team. In **Members**, invite a second email. Copy the team ID and one-time token into **Join team** in a separate tab signed in as that user. The invitation appears only in the owner's dialog.
+3. Create a note, search for it and open it in both tabs. Save different edits in each. The second save returns `409`. Compare the latest text with your draft, choose **Keep draft for review**, merge the edits and save.
+4. Open **History** to restore an earlier revision. As the author or owner, move the note to **Trash**, select it there and use **Recover**. Finally, remove the second member from **Members** as the owner.
+5. Open **API inspector** to see the last 25 requests, including method, path, status, elapsed time and JSON. Passwords, bearer credentials and invitation tokens are redacted. Note text and emails remain visible. **Endpoints** checks off each route on a successful response. Sign out and switch accounts in the same tab to cover both roles. Signing out clears request details but keeps the checklist until you clear it or reload.
+
+`npm run dev` builds the UI once, then watches the API. After changing `web/`, run `npm run build:web` and refresh. Use `npm run dev:api` to skip the frontend build. `npm run build` includes both the backend and the demo.
+
 ### Configuration and database
 
 `npm run env:init` reads `.env.example` and writes a private `.env` with a random signing key and demo password. It refuses to overwrite an existing file. For manual setup, copy the example and fill in the blank values. Exported environment variables take precedence.
@@ -296,6 +308,7 @@ Prisma generates UUIDs independently of insert order. They cost more index space
 | `src/app.ts`, `src/server.ts`                  | Express factory and separate process lifecycle                                                  |
 | `src/config/`, `src/middleware/`, `src/utils/` | Validated settings, client, authentication and errors                                           |
 | `src/modules/{auth,teams,notes}/`              | Route handlers, Zod schemas and business services. Team access checks live in `teams/access.ts` |
+| `web/`                                         | Vite and React notes demo, typed API client and request inspector                               |
 | `prisma.config.ts`                             | SQLite connection, contract source and generated output paths                                   |
 | `prisma/`                                      | Prisma contract, migration history, legacy import and development seed                          |
 | `scripts/init-env.mjs`                         | Exclusive creation of local configuration                                                       |
@@ -310,7 +323,7 @@ npm test
 npm run test:coverage
 ```
 
-Run `npm run format` to rewrite formatting. Tests need only `npm ci`. Each test file runs in a fork with a new temporary directory, generated signing secret and absolute SQLite URL set before application imports. The setup runs the committed migrations and removes only its own directory on teardown. Each scenario creates its own accounts and teams. Team and note fixtures issue signed tokens directly to avoid repeated password hashing. The auth suite exercises actual registration and login. Coverage measures `src` except process startup.
+Run `npm run format` to rewrite formatting. Tests need only `npm ci`. Each test file runs in a fork with a new temporary directory, generated signing secret and absolute SQLite URL set before application imports. The setup runs the committed migrations and removes only its own directory on teardown. Each scenario creates its own accounts and teams. Team and note fixtures issue signed tokens directly to avoid repeated password hashing. The auth suite exercises actual registration and login. The demo suite checks the built assets, calls every endpoint through the browser client and verifies credential redaction. Coverage measures `src` except process startup.
 
 ## Known limits and next steps
 
