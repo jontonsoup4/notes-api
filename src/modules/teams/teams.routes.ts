@@ -1,3 +1,4 @@
+import { noteRouter } from '../notes/notes.routes';
 import { Router } from 'express';
 import * as schema from './teams.schema';
 import * as teams from './teams.service';
@@ -35,3 +36,4 @@ teamRouter.delete('/:teamId/members/:userId', async (req, res) => {
   await teams.removeMember({ teamId, userId: res.locals.user.id }, userId);
   res.sendStatus(204);
 });
+teamRouter.use('/:teamId/notes', noteRouter);

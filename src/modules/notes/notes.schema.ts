@@ -1,0 +1,25 @@
+import { z } from 'zod';
+import { teamParams } from '../teams/teams.schema';
+
+export const noteParams = teamParams.extend({ noteId: z.uuid() });
+export const createNote = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  content: z.string().max(50000),
+});
+export const editNote = createNote.partial().refine((value) => Object.keys(value).length > 0);
+
+const positiveInt = (max: number) =>
+  z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .transform(Number)
+    .pipe(z.number().int().max(max));
+
+export const noteQuery = z.strictObject({
+  search: z.string().trim().min(1).max(200).optional(),
+  page: positiveInt(1000000).default(1),
+  limit: positiveInt(100).default(20),
+});
+
+export type NoteInput = z.infer<typeof createNote>;
+export type NoteQuery = z.infer<typeof noteQuery>;
