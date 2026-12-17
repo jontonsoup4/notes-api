@@ -16,7 +16,9 @@ npm run db:seed
 npm run dev
 ```
 
-Open a second terminal and run `curl -fsS http://127.0.0.1:3000/health`. Expect `{"data":{"status":"ok"}}`. This checks process liveness only. The server listens on loopback. Stop it with Ctrl+C. To run compiled JavaScript, use `npm run build` followed by `npm start`. On SIGINT or SIGTERM the server stops accepting requests, drains connections and disconnects Prisma, with a ten-second deadline.
+For the API alone, replace `npm run dev` with `npm run dev:api`. You can skip the seed if you plan to register your own accounts.
+
+Open a second terminal and run `curl -fsS http://127.0.0.1:3000/health`. Expect `{"data":{"status":"ok"}}`. The server checks database access and the Prisma contract before listening. If startup fails, check `DATABASE_URL`, file permissions and `npm run db:migrate`. After startup, `/health` reports process liveness only. The server listens on loopback. Stop it with Ctrl+C. To run compiled JavaScript, use `npm run build` followed by `npm start`. On SIGINT or SIGTERM the server stops accepting requests, drains connections and disconnects Prisma, with a ten-second deadline.
 
 ### Test all 18 endpoints in your browser
 
@@ -28,9 +30,51 @@ Open [Folio at /demo/](http://127.0.0.1:3000/demo/) on the API port. Express ser
 4. Open **History** to restore an earlier revision. As the author or owner, move the note to **Trash**, select it there and use **Recover**. Finally, remove the second member from **Members** as the owner.
 5. Open **API inspector** to see the last 25 requests, including method, path, status, elapsed time and JSON. Passwords, bearer credentials and invitation tokens are redacted. Note text and emails remain visible. **Endpoints** checks off each route on a successful response. Sign out and switch accounts in the same tab to cover both roles. Signing out clears request details but keeps the checklist until you clear it or reload.
 
-`npm run dev` builds the UI once, then watches the API. After changing `web/`, run `npm run build:web` and refresh. Use `npm run dev:api` to skip the frontend build. `npm run build` includes both the backend and the demo.
+`npm run dev` builds the UI once, then watches the API. After changing `web/`, run `npm run build:web` and refresh. `npm run build` includes both the backend and the demo.
 
-### Configuration and database
+## Three design decisions
+
+### 1. SQLite with a typed database contract
+
+I chose SQLite so reviewers can start a transactional service with one local file. Prisma 8 gives me typed queries, a contract signature to check at startup and a SQLite driver built into Node. Its release-candidate status and early SQLite support add upgrade risk. For this local project I pinned the versions, committed the generated contract and tested migrations on empty databases. I would reassess the driver before hosting.
+
+The migration includes handwritten SQL for the role check, the single-owner index and the note sort order. That gives SQLite the final say on those constraints, at the cost of maintaining them during table rebuilds.
+
+### 2. Live membership and durable authorship
+
+A login token identifies a user. Each team operation checks current membership in the same transaction as the work. This costs a read per operation and lets an owner revoke access immediately. A note keeps its author even after removal. If the author rejoins, they regain access and their original deletion rights.
+
+Anyone can register an email label here. I require a separate one-time invitation so claiming someone's email alone cannot grant team access. Delivering the token privately is the owner's responsibility.
+
+### 3. Concurrent editing and recovery
+
+Two teammates can open the same note at once. Each write checks the version in the database update. The first save wins and the other editor gets a conflict so they can merge their draft. This adds a step for clients but prevents silent overwrites.
+
+An authorized edit can still erase useful work. I store the previous text in the same transaction as the change. Full snapshots make restoration a single lookup and let the database roll back an edit if archiving fails. The cost is an extra write and storage proportional to the size of each saved note.
+
+## Running the tests
+
+After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, member removal and rejoining, version bounds, rollback, startup failures and all 18 endpoints through the dashboard client.
+
+For all checks, run the following from the project root.
+
+```sh
+npm run typecheck
+npm run build
+npm run lint
+npm run format:check
+npm run test:coverage
+```
+
+Coverage measures `src` except the server entry point, which is tested in child processes. Each test file runs in a fork with its own signing key and database. Team and note fixtures sign tokens directly to avoid repeated password hashing. The authentication and demo suites exercise registration and login over HTTP.
+
+## What I would change with more time
+
+1. **Set a retention policy first.** Trash and revisions currently persist indefinitely. Removing sensitive text leaves it in history for current and future members. I would agree on an erasure window, add storage quotas and limit write rates before hosting.
+2. **Verify identities and support sign-out across devices.** Registration returns 409 for a duplicate email, which discloses registered addresses. I would verify mailbox ownership, deliver invitations directly and introduce revocable sessions. Today, signing out clears the tab's token and a copied token remains valid until expiry.
+3. **Automate checks and measure contention.** I would run the clean install, migrations, build and tests in CI. SQLite serializes writes and substring search can scan an entire team's notes. I would measure lock waits and search latency before adopting PostgreSQL or full-text indexing.
+
+## Configuration and database
 
 `npm run env:init` reads `.env.example` and writes a private `.env` with a random signing key and demo password. It refuses to overwrite an existing file. For manual setup, copy the example and fill in the blank values. Exported environment variables take precedence.
 
@@ -42,7 +86,7 @@ Open [Folio at /demo/](http://127.0.0.1:3000/demo/) on the API port. Express ser
 | `JWT_TTL_SECONDS` | 3600 by default, range 1–86400                                                                                     |
 | `DEMO_PASSWORD`   | Used only by the development seed. Same rules as registration                                                      |
 
-`npm run db:migrate` runs `prisma db migrate` to create the SQLite file and apply pending migrations. Run it again after pulling database changes. The CLI and app share the same path resolution. Absolute URLs such as `file:/tmp/notes.db` also work.
+`npm run db:migrate` runs `prisma db migrate` to create the SQLite file and apply pending migrations. Run it again after pulling database changes. The CLI and app share the same path resolution. Absolute URLs such as `file:/tmp/notes.db` also work. On POSIX systems the Prisma CLI creates new databases with owner-only permissions. For a pre-existing local database, check its permissions and use `chmod 600 prisma/dev.db` if it should be private.
 
 Seeding is optional. It runs in one transaction, skips any database with users and refuses to run under `NODE_ENV=production`. **Development credentials only.** Use the generated `DEMO_PASSWORD` in your local `.env` for all three accounts. Changing the file later does not reset stored passwords.
 
@@ -51,24 +95,6 @@ Seeding is optional. It runs in one transaction, skips any database with users a
 | ada@example.com | Owner   | —       |
 | ben@example.com | Member  | Member  |
 | cam@example.com | —       | Owner   |
-
-### Change the Prisma contract
-
-This project pins the Prisma CLI to `8.0.0-rc.43` and the `@prisma/orm-*` packages to `8.0.0-rc.28`. Prisma 8 is a release candidate and SQLite support is in Early Access. Check [Prisma's versioning guidance](https://www.prisma.io/docs/versioning-and-support) before upgrading these packages together.
-
-The generated contract and types are checked in, so a clean install needs no generation step. After editing `prisma/contract.prisma`, run the following against your development database.
-
-```sh
-npm run db:generate
-npx prisma migration plan --name describe-change
-# Review the new migration under prisma/migrations/app/ before applying it.
-npx prisma migration check
-npm run db:migrate
-npx prisma db verify
-npm test
-```
-
-`npm run db:generate` runs `prisma contract emit`. Commit the contract, both files in `src/config/generated/` and the changes under `prisma/migrations/` together. The initial migration uses SQL for the role check, partial owner index and descending note index. Preserve them when rebuilding either table. If you edit a new `migration.ts` by hand, run `node path/to/migration.ts` to regenerate its artifacts before checking and applying it.
 
 ## Try a complete workflow
 
@@ -139,29 +165,9 @@ curl -fsS -X POST "$url/revisions/1/restore" -H "$member_header" -H "$json" \
 
 To recover a deleted note, find its ID and current version in `GET /teams/:teamId/notes?deleted=true`. Use the same history and restore calls with that ID. Choose the first revision in the list to recover the last active text. Only the original author and team owner can see or recover deleted notes, and both need current membership.
 
-## Three design decisions
-
-### 1. SQLite and Prisma
-
-SQLite gives the service transactions, foreign keys and a single local file. Prisma 8's SQLite client uses the generated contract for typed queries. The app uses `db.transaction` to keep membership checks and protected operations together. The migration history captures the schema, including SQLite constraints that need handwritten SQL. Tests exercise these constraints against a freshly migrated file.
-
-SQLite serializes writes. Long searches in transactions can delay other requests. I would move to PostgreSQL for multiple service instances or sustained write contention, then revisit isolation, locking and migration SQL. A provider switch alone would be insufficient.
-
-### 2. Team access with durable authorship
-
-I kept authorship separate from membership so removing a teammate preserves their notes and immediately ends their access. The owner can still delete those notes. A member can replace the entire text in one edit. I chose full snapshots because recovery takes a single lookup and works even if an older revision is later pruned. The tradeoff is an extra write and storage proportional to the size of each saved note.
-
-I chose a separate invitation token because anyone can register an email address here. Claiming a teammate's email alone cannot grant access. The owner must deliver the token privately, which is practical for a local demo but shifts the responsibility for identifying the recipient to the owner.
-
-Embedding roles in login tokens would let old memberships survive removal. Checking membership on every request costs one database read and keeps the authorization rule easy to test. I would consider per-note grants if the product added restricted drafts or guest access.
-
-### 3. Feature modules with small HTTP handlers
-
-Each router keeps its short controller functions beside the paths. Services own database operations and permission rules. This lets tests call the same Express app as the server and keeps a note change local to one feature. A global controller layer or repository per table would add indirection for this single data source. Services are coupled to Prisma and some parsing repeats. I would extract a storage boundary if a second backend or complex shared queries justified it.
-
 ## HTTP contract
 
-Except for `GET /health`, all paths below start with `/api/v1`. Send JSON bodies with `Content-Type: application/json`. Register first, then log in and send `Authorization: Bearer <token>` on all remaining routes. Expired tokens require a fresh login. Registration and login share a limit of 30 requests per IP per 15 minutes.
+Except for `GET /health`, all paths below start with `/api/v1`. Send JSON bodies with `Content-Type: application/json`. Register first, then log in and send `Authorization: Bearer <token>` on all remaining routes. Expired tokens require a fresh login. Registration and login share an in-memory limit of 30 requests per IP per 15 minutes. All `/api/v1` responses carry `Cache-Control: no-store`, including errors.
 
 | Method | Path                                                       | Input and successful result                                         |
 | ------ | ---------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -191,7 +197,7 @@ Public profiles contain `id, email, createdAt`. A note contains `id, title, cont
 
 **Revision history** lists prior active versions newest first. Each entry includes `noteId, version, title, content, archivedAt, archivedById`. The archive fields record when and by whom the previous text was replaced or deleted. A new note starts with empty history. Migration preserves existing notes and cannot reconstruct earlier edits.
 
-Edits, deletions and restores increment the current version. The conditional update and snapshot commit together. Restoring copies the chosen title and content into the same note, retains authorship and clears `deletedAt`. A deleted state has a version for conflict checks but adds no duplicate text to history, so revision numbers can have gaps. The restore URL identifies the historical version to read. The body identifies the current version to replace.
+Edits, deletions and restores accept a current version from 1 through 9,007,199,254,740,990 so the increment stays within JavaScript’s safe integer range. Out-of-range versions return 400. A valid but stale version on an active note returns 409. The conditional update and snapshot commit together. Restoring copies the chosen title and content into the same note, retains authorship and clears `deletedAt`. A deleted state has a version for conflict checks but adds no duplicate text to history, so revision numbers can have gaps. The restore URL identifies the historical version to read. The body identifies the current version to replace.
 
 Success responses wrap the result in `data`. Deletion returns an empty body. A page beyond the last match returns an empty array with the original totals.
 
@@ -228,7 +234,7 @@ Other errors use the same envelope without `details`. Status codes include 400 f
 
 Anyone signed in can create a team. Members see each other's email addresses. Registration does not verify mailbox ownership. Treat email addresses as account labels. This local service has no mail delivery, ownership transfer, self-removal, user deletion or team deletion endpoint.
 
-**Joining a team** requires two steps. The old direct `POST /teams/:teamId/members` route has been removed. Run `npm run db:migrate` on an existing Prisma 8 database before using invitations. Existing memberships are unchanged.
+**Joining a team** requires two steps.
 
 1. The owner creates an invitation for the intended email address and privately shares the team ID and one-time token with the teammate through a trusted channel. The response is the same whether the address is registered or available. Inviting a current member returns 409.
 2. The recipient registers if needed, signs in with the matching account and accepts using the invitation token in the JSON body. Their login JWT stays in the Authorization header. A valid token grants the MEMBER role. A well-formed token that is expired, replaced, used, or supplied for another email or team returns 404.
@@ -301,7 +307,25 @@ Prisma generates UUIDs independently of insert order. They cost more index space
 - One transaction creates the team and owner atomically. The migration adds a role check and a partial unique index for `OWNER`. SQLite enforces at most one owner. The creation and removal rules keep at least one through the API.
 - `(teamId, updatedAt DESC, id ASC)` matches the note filter and sort. The UUID breaks timestamp ties. `authorId` indexes the foreign key. Deleting a team at the database level cascades to notes and memberships. Users with either reference are protected by restrictive foreign keys. Notes reference users independently of membership.
 
-## Project layout and checks
+### Change the Prisma contract
+
+This project pins the Prisma CLI to `8.0.0-rc.43` and the `@prisma/orm-*` packages to `8.0.0-rc.28`. Prisma 8 is a release candidate and SQLite support is in Early Access. Check [Prisma's versioning guidance](https://www.prisma.io/docs/versioning-and-support) before upgrading these packages together.
+
+The generated contract and types are checked in, so a clean install needs no generation step. After editing `prisma/contract.prisma`, run the following against your development database.
+
+```sh
+npm run db:generate
+npx prisma migration plan --name describe-change
+# Review the new migration under prisma/migrations/app/ before applying it.
+npx prisma migration check
+npm run db:migrate
+npx prisma db verify
+npm test
+```
+
+`npm run db:generate` runs `prisma contract emit`. Commit the contract, both files in `src/config/generated/` and the changes under `prisma/migrations/` together. The initial migration uses SQL for the role check, partial owner index and descending note index. Preserve them when rebuilding either table. If you edit a new `migration.ts` by hand, run `node path/to/migration.ts` to regenerate its artifacts before checking and applying it.
+
+## Project layout
 
 | Location                                       | Responsibility                                                                                  |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -310,24 +334,6 @@ Prisma generates UUIDs independently of insert order. They cost more index space
 | `src/modules/{auth,teams,notes}/`              | Route handlers, Zod schemas and business services. Team access checks live in `teams/access.ts` |
 | `web/`                                         | Vite and React notes demo, typed API client and request inspector                               |
 | `prisma.config.ts`                             | SQLite connection, contract source and generated output paths                                   |
-| `prisma/`                                      | Prisma contract, migration history, legacy import and development seed                          |
+| `prisma/`                                      | Prisma contract, migration history and development seed                                         |
 | `scripts/init-env.mjs`                         | Exclusive creation of local configuration                                                       |
 | `tests/`                                       | Database setup, fixture helpers and HTTP suites                                                 |
-
-```sh
-npm run typecheck
-npm run build
-npm run lint
-npm run format:check
-npm test
-npm run test:coverage
-```
-
-Run `npm run format` to rewrite formatting. Tests need only `npm ci`. Each test file runs in a fork with a new temporary directory, generated signing secret and absolute SQLite URL set before application imports. The setup runs the committed migrations and removes only its own directory on teardown. Each scenario creates its own accounts and teams. Team and note fixtures issue signed tokens directly to avoid repeated password hashing. The auth suite exercises actual registration and login. The demo suite checks the built assets, calls every endpoint through the browser client and verifies credential redaction. Coverage measures `src` except process startup.
-
-## Known limits and next steps
-
-1. **Set retention rules.** The local service retains deleted notes and prior versions indefinitely. Removing sensitive text from an active note leaves it in history, accessible to current and future members. Define retention periods, storage quotas and permanent erasure before hosting.
-2. **Before public deployment**, verify mailbox ownership, automate private invitation delivery and add revocable sessions with rotating refresh tokens, TLS termination, shared throttling and an audit trail. Today the limit is in memory per process and there is no individual token logout. These controls need session storage, delivery infrastructure and an explicit privacy policy.
-3. **Automate releases** with CI for migrations, lint, types and tests. Add request IDs, latency and error metrics, readiness probes and tested backups before operating a hosted instance. The local assessment has no deployment target.
-4. **Scale on evidence.** Offset pages can shift between requests and substring search can scan a team's notes. Introduce cursor pagination and full-text indexing when collections grow. Measure write contention before paying the operational cost of PostgreSQL.

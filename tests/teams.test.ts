@@ -206,3 +206,36 @@ test('SQLite rejects a second owner even outside the HTTP layer', async () => {
   ).rejects.toMatchObject({ sqlState: '23505' });
   expect(await db.orm.TeamMember.where({ teamId: id }).all()).toHaveLength(1);
 });
+
+test('a fresh invitation restores access and authorship on the same login after removal', async () => {
+  const { id, owner, members, notes, path } = await team();
+  const author = await member(id);
+  const created = await api
+    .post(notes)
+    .auth(author.token, bearer)
+    .send({ title: 'My note', content: 'Still here' })
+    .expect(201);
+  const url = notes + '/' + created.body.data.id;
+  await api
+    .delete(members + '/' + author.id)
+    .auth(owner.token, bearer)
+    .expect(204);
+  await api.get(url).auth(author.token, bearer).expect(404);
+  const invite = await api
+    .post(path + '/invitations')
+    .auth(owner.token, bearer)
+    .send({ email: author.email })
+    .expect(201);
+  await api.get(url).auth(author.token, bearer).expect(404);
+  await api
+    .post(path + '/invitations/accept')
+    .auth(author.token, bearer)
+    .send({ token: invite.body.data.token })
+    .expect(201);
+  await api
+    .get(url)
+    .auth(author.token, bearer)
+    .expect('Cache-Control', 'no-store')
+    .expect(200, created.body);
+  await api.delete(url).auth(author.token, bearer).query({ version: 1 }).expect(204);
+});

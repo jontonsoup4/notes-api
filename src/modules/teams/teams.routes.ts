@@ -28,7 +28,7 @@ teamRouter.post('/:teamId/invitations', async (req, res) => {
   const { teamId } = schema.teamParams.parse(req.params);
   const { email } = schema.inviteMember.parse(req.body);
   const invitation = await teams.inviteMember({ teamId, userId: res.locals.user.id }, email);
-  res.set('Cache-Control', 'no-store').status(201).json({ data: invitation });
+  res.status(201).json({ data: invitation });
 });
 
 teamRouter.post('/:teamId/invitations/accept', async (req, res) => {

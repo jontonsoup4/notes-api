@@ -32,11 +32,16 @@ test('registers a normalized email, stores a hash, logs in and resolves the sign
   const row = await db.orm.User.where({ email }).first();
   expect.assert(row);
   expect(await bcrypt.compare(password, row.passwordHash)).toBe(true);
-  const response = await api.post(login).send({ email: email.toUpperCase(), password }).expect(200);
+  const response = await api
+    .post(login)
+    .send({ email: email.toUpperCase(), password })
+    .expect('Cache-Control', 'no-store')
+    .expect(200);
   expect(response.body.data).toEqual({ token: expect.any(String), expiresIn: 600 });
   await api
     .get(me)
     .auth(response.body.data.token, { type: 'bearer' })
+    .expect('Cache-Control', 'no-store')
     .expect(200, { data: profile });
 });
 
@@ -57,7 +62,7 @@ test('wrong password and unknown account return the same error', async () => {
 
 test('missing, malformed, forged, expired and non-expiring tokens are rejected', async () => {
   const { id } = await user();
-  await api.get(me).expect(401);
+  await api.get(me).expect('Cache-Control', 'no-store').expect(401);
   for (const token of [
     'malformed',
     jwt.sign({ sub: id }, randomBytes(32), { expiresIn: 60 }),
@@ -117,4 +122,14 @@ test('password validation explains the byte limit without disclosing credentials
     code: 'custom',
     message: 'Password must fit within 72 UTF-8 bytes',
   });
+});
+
+test('concurrent registrations of the same normalized email create one account', async () => {
+  const email = randomUUID() + '@example.com';
+  const results = await Promise.all([
+    api.post(registration).send({ email, password }),
+    api.post(registration).send({ email: ' ' + email.toUpperCase() + ' ', password }),
+  ]);
+  expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+  expect(await db.orm.User.where({ email }).all()).toHaveLength(1);
 });

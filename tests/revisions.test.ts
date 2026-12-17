@@ -137,3 +137,28 @@ test('a failed snapshot rolls back the note update and version increment', async
     .expect(409);
   await api.get(url).auth(owner.token, bearer).expect(200, { data: note });
 });
+
+test('edit, delete and restore reject unsafe increments without changing the note or history', async () => {
+  const { url, owner, history, restore } = await setup();
+  const edited = await api
+    .patch(url)
+    .auth(owner.token, bearer)
+    .send({ version: 1, title: 'Current' })
+    .expect(200);
+  const before = await api.get(history).auth(owner.token, bearer).expect(200);
+  for (const [version, status] of [
+    [Number.MAX_SAFE_INTEGER - 1, 409],
+    [Number.MAX_SAFE_INTEGER, 400],
+    [Number.MAX_SAFE_INTEGER + 1, 400],
+  ] as const) {
+    await api
+      .patch(url)
+      .auth(owner.token, bearer)
+      .send({ version, title: 'Invalid' })
+      .expect(status);
+    await api.delete(url).auth(owner.token, bearer).query({ version }).expect(status);
+    await restore(owner.token, 1, version).expect(status);
+  }
+  await api.get(url).auth(owner.token, bearer).expect(200, edited.body);
+  await api.get(history).auth(owner.token, bearer).expect(200, before.body);
+});

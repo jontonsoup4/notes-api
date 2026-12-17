@@ -10,6 +10,10 @@ export function createApp(demoRoot = 'dist/demo') {
   const app = express();
   app.use(helmet());
   app.use('/demo', express.static(demoRoot));
+  app.use('/api/v1', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   app.use(express.json({ limit: '256kb' }));
   app.get('/health', (_req, res) => {
     res.json({ data: { status: 'ok' } });
