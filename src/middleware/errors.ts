@@ -14,6 +14,15 @@ function validationDetails(error: ZodError) {
         message: 'Remove this unsupported field.',
       }));
     }
+    if (path === 'trashGeneration') {
+      return [
+        {
+          path,
+          code,
+          message: 'Provide the current trashGeneration from the note or its history.',
+        },
+      ];
+    }
     if (path === 'version' && code !== 'too_big') {
       return [{ path, code, message: 'Provide the current note version as a positive integer.' }];
     }

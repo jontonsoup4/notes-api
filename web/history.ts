@@ -15,11 +15,15 @@ export async function restoreFromHistory(
 ) {
   const version = history.currentVersion;
   const message = history.current.deletedAt
-    ? `Recover the latest saved version (v${version}) from trash?`
+    ? `Recover the latest saved version (v${version}) from trash? Any unsaved draft will stay open for review.`
     : `Restore version ${revision} over version ${version}? Any unsaved draft will be discarded.`;
   if (!confirm(message)) return;
   try {
-    const { data } = await call('restore', { ...ids, revision, body: { version } });
+    const { data } = await call('restore', {
+      ...ids,
+      revision,
+      body: { version, trashGeneration: history.current.trashGeneration },
+    });
     return { kind: 'restored', note: data } as const;
   } catch (err) {
     // The source revision may have expired while the dialog was open.

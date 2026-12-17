@@ -157,7 +157,11 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
   async function trash() {
     if (!note || !teamId || !confirm('Move this note to trash? Unsaved changes will be discarded.'))
       return;
-    await call('trash', { teamId, noteId: note.id, query: { version: String(note.version) } });
+    await call('trash', {
+      teamId,
+      noteId: note.id,
+      query: { version: String(note.version), trashGeneration: String(note.trashGeneration) },
+    });
     select();
     await loadList(teamId, filter);
   }
@@ -195,7 +199,13 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
       return;
     }
     show();
-    select(result.note);
+    if (history.current.deletedAt && dirty) {
+      // A teammate may have edited the saved text before trashing it.
+      setNote(result.note);
+      setConflict(result.note);
+    } else {
+      select(result.note);
+    }
     await loadList(teamId, initial, false);
   }
   async function teamAction(data: FormData) {
@@ -408,7 +418,7 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
               </div>
               {conflict && (
                 <div className="compare">
-                  <strong>Another editor saved version {conflict.version}</strong>
+                  <strong>Review saved version {conflict.version}</strong>
                   <p>
                     Compare the latest text with your draft below. Merge your changes before saving.
                   </p>
@@ -418,7 +428,7 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
                     {conflict.content}
                   </pre>
                   <div className="row">
-                    <button onClick={() => select(conflict)}>Use latest</button>
+                    <button onClick={() => select(conflict)}>Discard draft and use latest</button>
                     <button
                       className="primary"
                       onClick={() => {
@@ -484,7 +494,9 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
       {panel && (
         <Modal
           key={
-            panel === 'history' ? (history?.current.deletedAt ?? history?.currentVersion) : panel
+            panel === 'history'
+              ? `${history?.currentVersion}-${history?.current.trashGeneration}`
+              : panel
           }
           title={
             {
@@ -507,7 +519,7 @@ export function Workspace({ call, user, run, busy, error, dirty, setDirty, clear
                 </div>
               ) : (
                 (history.currentVersion !== note?.version ||
-                  history.current.deletedAt !== note?.deletedAt) && (
+                  history.current.trashGeneration !== note?.trashGeneration) && (
                   <p role="status">
                     Your editor is out of date. Review the latest version below before restoring.
                   </p>

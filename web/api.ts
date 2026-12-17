@@ -7,6 +7,7 @@ export type Note = Draft & {
   id: string;
   authorId: string;
   version: number;
+  trashGeneration: number;
   updatedAt: string;
   deletedAt: string | null;
 };
@@ -16,7 +17,10 @@ export type Page<T> = {
 };
 export type History = Page<
   Draft & { version: number; archivedAt: string; archivedById: string }
-> & { currentVersion: number; current: Draft & { deletedAt: string | null } };
+> & {
+  currentVersion: number;
+  current: Pick<Note, 'title' | 'content' | 'deletedAt' | 'trashGeneration'>;
+};
 type Result<T> = { data: T };
 type Responses = {
   health: Result<{ status: string }>;

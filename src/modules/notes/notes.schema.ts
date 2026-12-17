@@ -7,10 +7,11 @@ export const createNote = z.strictObject({
   title: plainText.trim().min(1, 'Provide a non-blank title.').max(200),
   content: plainText.max(50000),
 });
-// Every write must be able to represent the next version exactly.
+// Both counters must have room for a safe increment.
 const maxWriteVersion = Number.MAX_SAFE_INTEGER - 1;
 const version = z.int().positive().max(maxWriteVersion);
-export const restoreNote = z.strictObject({ version });
+export const restoreNote = z.strictObject({ version, trashGeneration: version });
+export type NoteState = z.infer<typeof restoreNote>;
 export const editNote = createNote
   .partial()
   .extend({ version })
@@ -25,7 +26,10 @@ const positiveInt = (max: number) =>
     .transform(Number)
     .pipe(z.number().int().max(max));
 
-export const deleteQuery = z.strictObject({ version: positiveInt(maxWriteVersion) });
+export const deleteQuery = z.strictObject({
+  version: positiveInt(maxWriteVersion),
+  trashGeneration: positiveInt(maxWriteVersion),
+});
 
 export const revisionParams = noteParams.extend({ revision: positiveInt(Number.MAX_SAFE_INTEGER) });
 export const pageQuery = z.strictObject({

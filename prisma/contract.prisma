@@ -42,18 +42,19 @@ model TeamMember {
 }
 
 model Note {
-  id        String             @id @onCreate(uuid())
-  teamId    String
-  authorId  String
-  title     String
-  content   String
-  version   Int                @default(1)
-  deletedAt DateTime?
-  revisions NoteRevision[]
-  createdAt DateTime           @default(now()) @onCreate(now())
-  updatedAt temporal.UpdatedAt
-  team      Team               @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  author    User               @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  id              String             @id @onCreate(uuid())
+  teamId          String
+  authorId        String
+  title           String
+  content         String
+  version         Int                @default(1)
+  trashGeneration Int                @default(1)
+  deletedAt       DateTime?
+  revisions       NoteRevision[]
+  createdAt       DateTime           @default(now()) @onCreate(now())
+  updatedAt       temporal.UpdatedAt
+  team            Team               @relation(fields: [teamId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  author          User               @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   // The migration adds the descending team note index.
   @@index([authorId])

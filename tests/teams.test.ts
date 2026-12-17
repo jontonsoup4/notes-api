@@ -237,5 +237,9 @@ test('a fresh invitation restores access and authorship on the same login after 
     .auth(author.token, bearer)
     .expect('Cache-Control', 'no-store')
     .expect(200, created.body);
-  await api.delete(url).auth(author.token, bearer).query({ version: 1 }).expect(204);
+  await api
+    .delete(url)
+    .auth(author.token, bearer)
+    .query({ version: 1, trashGeneration: 1 })
+    .expect(204);
 });

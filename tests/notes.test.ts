@@ -18,6 +18,7 @@ test('member creates, reads, edits and deletes a note with server-assigned ident
     authorId: actor.id,
     version: 1,
     deletedAt: null,
+    trashGeneration: 1,
     createdAt: expect.any(String),
     updatedAt: expect.any(String),
   });
@@ -41,7 +42,11 @@ test('member creates, reads, edits and deletes a note with server-assigned ident
     title: 'Final',
     updatedAt: expect.any(String),
   });
-  await api.delete(path).query({ version: 2 }).auth(actor.token, bearer).expect(204, '');
+  await api
+    .delete(path)
+    .query({ version: 2, trashGeneration: 1 })
+    .auth(actor.token, bearer)
+    .expect(204, '');
   await api.get(path).auth(actor.token, bearer).expect(404);
 });
 
@@ -57,9 +62,17 @@ test('editing another member’s note preserves authorship and deletion rights',
     .send({ version: 1, content: '' })
     .expect(200);
   expect(edited.body.data).toMatchObject({ authorId: author.id, content: '', title: draft.title });
-  await api.delete(path).query({ version: 2 }).auth(editor.token, bearer).expect(403);
+  await api
+    .delete(path)
+    .query({ version: 2, trashGeneration: 1 })
+    .auth(editor.token, bearer)
+    .expect(403);
   await api.get(path).auth(author.token, bearer).expect(200, edited.body);
-  await api.delete(path).query({ version: 2 }).auth(owner.token, bearer).expect(204, '');
+  await api
+    .delete(path)
+    .query({ version: 2, trashGeneration: 1 })
+    .auth(owner.token, bearer)
+    .expect(204, '');
 });
 
 test('search matches title or content and paginates by descending update time with UUID ties', async () => {
@@ -124,6 +137,7 @@ test.each([
   { content: 'before\0after' },
   { title: 'x'.repeat(201) },
   { content: 'x'.repeat(50001) },
+  { trashGeneration: 5 },
   { authorId: randomUUID() },
   { teamId: randomUUID() },
   { updatedAt: new Date().toISOString() },
@@ -158,7 +172,11 @@ test('distinguishes empty changes and malformed URLs from missing notes', async 
     .auth(owner.token, bearer)
     .send({ ...draft, version: 1 })
     .expect(404);
-  await api.delete(missing).query({ version: 1 }).auth(owner.token, bearer).expect(404);
+  await api
+    .delete(missing)
+    .query({ version: 1, trashGeneration: 1 })
+    .auth(owner.token, bearer)
+    .expect(404);
 });
 
 test('another team owner cannot list, create, read, edit or delete across teams', async () => {
@@ -174,7 +192,11 @@ test('another team owner cannot list, create, read, edit or delete across teams'
     .auth(b.owner.token, bearer)
     .send({ version: 1, title: 'changed' })
     .expect(404);
-  await api.delete(path).query({ version: 1 }).auth(b.owner.token, bearer).expect(404);
+  await api
+    .delete(path)
+    .query({ version: 1, trashGeneration: 1 })
+    .auth(b.owner.token, bearer)
+    .expect(404);
   await api.get(path).auth(a.owner.token, bearer).expect(200, created.body);
 });
 
@@ -187,7 +209,7 @@ test('a user in both teams cannot move a note ID to a different URL or leak sear
   const wrong = b.notes + '/' + created.body.data.id;
   await api.get(wrong).auth(token, bearer).expect(404);
   await api.patch(wrong).auth(token, bearer).send({ version: 1, title: 'changed' }).expect(404);
-  await api.delete(wrong).query({ version: 1 }).auth(token, bearer).expect(404);
+  await api.delete(wrong).query({ version: 1, trashGeneration: 1 }).auth(token, bearer).expect(404);
   await api
     .get(b.notes)
     .auth(token, bearer)
@@ -220,7 +242,11 @@ test('removal revokes even the author’s access on the existing token and prese
     .auth(author.token, bearer)
     .send({ ...draft, version: 1 })
     .expect(404);
-  await api.delete(path).query({ version: 1 }).auth(author.token, bearer).expect(404);
+  await api
+    .delete(path)
+    .query({ version: 1, trashGeneration: 1 })
+    .auth(author.token, bearer)
+    .expect(404);
   await api.get(path).auth(owner.token, bearer).expect(200, created.body);
 });
 
@@ -239,7 +265,11 @@ test('two editors race on one version, then the loser can merge and retry', asyn
   const loser = index === 0 ? results[1] : results[0];
   expect(winner.body.data).toMatchObject({ version: 2, content: index === 0 ? 'A' : 'B' });
   expect(loser.body.error.code).toBe('VERSION_CONFLICT');
-  await api.delete(path).auth(owner.token, bearer).query({ version: 1 }).expect(409);
+  await api
+    .delete(path)
+    .auth(owner.token, bearer)
+    .query({ version: 1, trashGeneration: 1 })
+    .expect(409);
   const retryToken = index === 0 ? editor.token : owner.token;
   await api.get(path).auth(retryToken, bearer).expect(200, winner.body);
   const merged = await api
@@ -264,7 +294,11 @@ test('versions are assigned by the server and required for edits and deletion', 
   }
   await api.patch(path).auth(owner.token, bearer).send({ version: 1 }).expect(400);
   await api.delete(path).auth(owner.token, bearer).expect(400);
-  await api.delete(path).auth(owner.token, bearer).query({ version: 0 }).expect(400);
+  await api
+    .delete(path)
+    .auth(owner.token, bearer)
+    .query({ version: 0, trashGeneration: 1 })
+    .expect(400);
   await api.get(path).auth(owner.token, bearer).expect(200, created.body);
 });
 

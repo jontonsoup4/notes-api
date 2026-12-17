@@ -24,7 +24,7 @@ async function trashNote(notes: string, token: string, deletedAt?: Date) {
     .auth(token, bearer)
     .send({ version: 1, content: 'Second version' })
     .expect(200);
-  await api.delete(url).auth(token, bearer).query({ version: 2 }).expect(204);
+  await api.delete(url).auth(token, bearer).query({ version: 2, trashGeneration: 1 }).expect(204);
   expect(await db.orm.Note.where({ id }).first()).toMatchObject({
     version: 2,
     deletedAt: expect.any(Date),
@@ -51,7 +51,7 @@ test('only the owner can empty team trash, including every author and revision',
   const recovered = await api
     .post(active.restore)
     .auth(author.token, bearer)
-    .send({ version: 2 })
+    .send({ version: 2, trashGeneration: 2 })
     .expect(200);
 
   await api.delete(path).expect(401);
@@ -70,7 +70,11 @@ test('only the owner can empty team trash, including every author and revision',
   for (const note of [own, shared]) {
     await expectPurged(note.id);
     await api.get(note.history).auth(group.owner.token, bearer).expect(404);
-    await api.post(note.restore).auth(group.owner.token, bearer).send({ version: 2 }).expect(404);
+    await api
+      .post(note.restore)
+      .auth(group.owner.token, bearer)
+      .send({ version: 2, trashGeneration: 2 })
+      .expect(404);
   }
   await api.get(active.url).auth(author.token, bearer).expect(200, recovered.body);
   for (const note of [active, separate]) {
@@ -94,9 +98,17 @@ test('trash expires at exactly 30 days even before the next sweep', async () => 
   expect(list.body.pagination.total).toBe(2);
   expect(list.body.data).not.toContainEqual(expect.objectContaining({ id: expired.id }));
   await api.get(expired.history).auth(owner.token, bearer).expect(404);
-  await api.post(expired.restore).auth(owner.token, bearer).send({ version: 2 }).expect(404);
+  await api
+    .post(expired.restore)
+    .auth(owner.token, bearer)
+    .send({ version: 2, trashGeneration: 2 })
+    .expect(404);
   await api.get(recent.history).auth(owner.token, bearer).expect(200);
-  await api.post(recoverable.restore).auth(owner.token, bearer).send({ version: 2 }).expect(200);
+  await api
+    .post(recoverable.restore)
+    .auth(owner.token, bearer)
+    .send({ version: 2, trashGeneration: 2 })
+    .expect(200);
 
   await purgeExpiredNotes();
   await expectPurged(expired.id);
@@ -127,4 +139,81 @@ test('cleanup catches up at startup, runs hourly across teams and stops on shutd
   }
   await vi.advanceTimersByTimeAsync(hour);
   expect(await db.orm.Note.where({ id: later.id }).first()).toBeTruthy();
+});
+
+test('delayed deletes and recoveries cannot undo a later trash decision at the same version', async () => {
+  // Even identical timestamps must not let a request cross trash cycles.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const { id, notes, owner } = await team();
+  const author = await member(id);
+  const {
+    body: { data: initial },
+  } = await api
+    .post(notes)
+    .auth(author.token, bearer)
+    .send({ title: 'Plan', content: 'Original' })
+    .expect(201);
+  const url = notes + '/' + initial.id;
+  const trash = (trashGeneration: number) =>
+    api.delete(url).auth(owner.token, bearer).query({ version: initial.version, trashGeneration });
+  const recover = (trashGeneration: number) =>
+    api
+      .post(url + '/revisions/1/restore')
+      .auth(author.token, bearer)
+      .send({ version: initial.version, trashGeneration });
+  const preview = async () =>
+    (
+      await api
+        .get(url + '/revisions')
+        .auth(author.token, bearer)
+        .expect(200)
+    ).body;
+
+  await trash(initial.trashGeneration).expect(204);
+  const first = await preview();
+  const restored = await recover(first.current.trashGeneration).expect(200);
+  expect(restored.body.data).toMatchObject({ version: 1, trashGeneration: 3, deletedAt: null });
+  const staleDelete = await trash(initial.trashGeneration).expect(409);
+  expect(staleDelete.body.error.code).toBe('VERSION_CONFLICT');
+  await api.get(url).auth(author.token, bearer).expect(200, restored.body);
+
+  await trash(restored.body.data.trashGeneration).expect(204);
+  const second = await preview();
+  expect(second.current.deletedAt).toBe(first.current.deletedAt);
+  expect(second.current.trashGeneration).not.toBe(first.current.trashGeneration);
+  const staleRecovery = await recover(first.current.trashGeneration).expect(409);
+  expect(staleRecovery.body.error.code).toBe('VERSION_CONFLICT');
+  expect(await preview()).toEqual(second);
+  await api.get(url).auth(author.token, bearer).expect(404);
+
+  await recover(second.current.trashGeneration).expect(200);
+  expect(await preview()).toMatchObject({
+    currentVersion: 1,
+    current: { deletedAt: null, trashGeneration: 5 },
+    data: [],
+  });
+});
+
+test('delete and restore require a valid trash generation even with the right content version', async () => {
+  const { notes, owner } = await team();
+  const note = await trashNote(notes, owner.token);
+  for (const trashGeneration of [undefined, 0, -1, 1.5, Number.MAX_SAFE_INTEGER]) {
+    const state = { version: 2, trashGeneration };
+    const invalid = await api.post(note.restore).auth(owner.token, bearer).send(state).expect(400);
+    expect(invalid.body.error.details[0].path).toBe('trashGeneration');
+  }
+  await api
+    .post(note.restore)
+    .auth(owner.token, bearer)
+    .send({ version: 2, trashGeneration: 2 })
+    .expect(200);
+  for (const trashGeneration of [undefined, 0, -1, 1.5, Number.MAX_SAFE_INTEGER]) {
+    const invalid = await api
+      .delete(note.url)
+      .auth(owner.token, bearer)
+      .query({ version: 2, trashGeneration })
+      .expect(400);
+    expect(invalid.body.error.details[0].path).toBe('trashGeneration');
+  }
+  await api.get(note.url).auth(owner.token, bearer).expect(200);
 });

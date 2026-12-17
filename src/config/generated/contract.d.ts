@@ -16,7 +16,7 @@ import type {
 } from '@prisma/orm-sqlite/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'35c15d2ca8ef2b201266455a7fed5aab7290010ee6d7eed34bda50299620e5db'>;
+  StorageHashBase<'db610712db58fd570c5a425fda42a7cdbd51995fbc2aa41ebeb4d5a002aeaaa2'>;
 export type ExecutionHash =
   ExecutionHashBase<'97be82d528b3f68ece23d36b2e34b8a2ba2eabf8d61f5879d3a19a2a216c25ad'>;
 export type ProfileHash =
@@ -243,6 +243,7 @@ export namespace Models {
     id: FieldOutputTypes['__unbound__']['Note']['id'];
     teamId: FieldOutputTypes['__unbound__']['Note']['teamId'];
     title: FieldOutputTypes['__unbound__']['Note']['title'];
+    trashGeneration: FieldOutputTypes['__unbound__']['Note']['trashGeneration'];
     updatedAt: FieldOutputTypes['__unbound__']['Note']['updatedAt'];
     version: FieldOutputTypes['__unbound__']['Note']['version'];
     author: User;
@@ -416,6 +417,16 @@ type ContractBase = Omit<
                   readonly dataType: 'sqlite/text';
                   readonly codecId: 'sqlite/text@1';
                   readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly trashGeneration: {
+                  readonly dataType: 'sqlite/integer';
+                  readonly codecId: 'sqlite/integer@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'sqlite/integer@1', '1'>;
+                  };
                   readonly many: false;
                 };
                 readonly updatedAt: {
@@ -825,6 +836,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/text@1' };
               };
+              readonly trashGeneration: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/integer@1' };
+              };
               readonly updatedAt: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'sqlite/datetime@1' };
@@ -882,6 +897,7 @@ type ContractBase = Omit<
                 readonly id: { readonly column: 'id' };
                 readonly teamId: { readonly column: 'teamId' };
                 readonly title: { readonly column: 'title' };
+                readonly trashGeneration: { readonly column: 'trashGeneration' };
                 readonly updatedAt: { readonly column: 'updatedAt' };
                 readonly version: { readonly column: 'version' };
               };

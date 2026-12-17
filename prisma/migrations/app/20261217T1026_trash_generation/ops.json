@@ -1,0 +1,54 @@
+[
+  {
+    "id": "column.Note.trashGeneration",
+    "label": "Add column trashGeneration on Note",
+    "summary": "Adds column trashGeneration on Note",
+    "operationClass": "additive",
+    "target": {
+      "id": "sqlite",
+      "details": {
+        "objectType": "column",
+        "name": "trashGeneration",
+        "table": "Note"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"trashGeneration\" is missing",
+        "sql": "SELECT COUNT(*) = 0 AS \"result\" FROM pragma_table_info(?1) WHERE \"name\" = ?2",
+        "params": [
+          "Note",
+          "trashGeneration"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"trashGeneration\" on \"Note\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"trashGeneration\"",
+        "sql": "ALTER TABLE \"Note\" ADD COLUMN \"trashGeneration\" INTEGER DEFAULT 1 NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"trashGeneration\" exists",
+        "sql": "SELECT COUNT(*) > 0 AS \"result\" FROM pragma_table_info(?1) WHERE \"name\" = ?2",
+        "params": [
+          "Note",
+          "trashGeneration"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"trashGeneration\" on \"Note\""
+        }
+      },
+      {
+        "description": "verify column \"trashGeneration\" on \"Note\" has type INTEGER and is required",
+        "sql": "SELECT COUNT(*) > 0 FROM pragma_table_info('Note') WHERE name = 'trashGeneration' AND LOWER(type) = 'integer' AND \"notnull\" = 1"
+      }
+    ]
+  }
+]

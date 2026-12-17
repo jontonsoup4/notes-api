@@ -31,7 +31,7 @@ Open the demo app ([/demo/](http://127.0.0.1:3000/demo/)) on the API port. Expre
 1. Create an account to exercise registration, login and profile lookup. Alternatively, select a seeded email and enter the `DEMO_PASSWORD` used when seeding. Click the connection badge to repeat the health check or your email to reload your profile.
 2. Create a team. In **Members**, invite a second email. Copy the team ID and one-time token into **Join team** in a separate tab signed in as that user. The invitation appears only in the owner's dialog.
 3. Create a note, search for it and open it in both tabs. Save different edits in each. The second save returns `409`. Compare the latest text with your draft, choose **Keep draft for review**, merge the edits and save.
-4. Open **History** and compare the current text with a saved revision. If a teammate saves again before you confirm, the dialog refreshes and asks you to review the new version. Your draft stays open until a restore succeeds. As the author or owner, move the note to **Trash**, select it there and choose **Recover** → **Recover latest version**. Check that the version stays the same and **History** becomes available again.
+4. Open **History** and compare the current text with a saved revision. If a teammate saves again before you confirm, the dialog refreshes and asks you to review the new version. Restoring an older revision of an active note asks before discarding a draft. As the author or owner, move the note to **Trash**, select it there and choose **Recover** → **Recover latest version**. Check that the version stays the same and **History** becomes available again. To test concurrent recovery, leave an unsaved draft open as the author and trash the note from the owner’s tab. In the author’s tab, open **History** and recover the note. The demo keeps the draft and shows the recovered text for comparison before you save.
 5. In a disposable team, trash the test note again. As the owner, open **Trash** and confirm **Empty Trash**. This permanently removes every trashed note in that team, including all revisions. Members can recover their own notes until deletion, but only owners see this button. Remove the second member from **Members** as the owner.
 6. Open **API inspector** to see the last 25 requests, including method, path, status, elapsed time and JSON. Passwords, bearer credentials and invitation tokens are redacted. Note text and emails remain visible. **Endpoints** checks off each route on a successful response. Sign out and switch accounts in the same tab to cover both roles. Signing out clears request details but keeps the checklist until you clear it or reload.
 
@@ -55,11 +55,13 @@ Anyone can register an email label here. I require a separate one-time invitatio
 
 Two teammates can open the same note at once. The version tracks changes to the title or content. Each write checks the current version in the database update. The first save wins and the other editor gets a conflict so they can merge their draft. This adds a step for clients but prevents silent overwrites.
 
+Moving a note to trash and recovering it leave the text unchanged. I track these transitions with a separate counter, `trashGeneration`. Otherwise a delayed delete could trash a note again just after someone recovered it. Checking both counters on deletes and restores works even when two transitions have identical timestamps.
+
 An authorized edit can still erase useful work. I store the previous text in the same transaction as the change. Full snapshots make restoration a single lookup and let the database roll back an edit if archiving fails. I keep the newest 100 snapshots per note to bound storage while preserving recent edits. This costs an extra write per change and trades older history for a predictable limit.
 
 ## Running the tests
 
-After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, member removal and rejoining, version bounds, unchanged saves, version preservation across trash and recovery, revision pruning, stale restore confirmations, trash expiry, owner-only purging, write throttling, rollback, startup failures and all 19 endpoints through the dashboard client.
+After `npm ci`, run `npm test`. The suite creates and migrates temporary SQLite databases, so it needs no `.env` or running server. It covers concurrent registration and edits, team isolation, member removal and rejoining, version bounds, unchanged saves, version preservation and delayed requests across repeated trash cycles, revision pruning, stale restore confirmations, trash expiry, owner-only purging, write throttling, rollback, startup failures and all 19 endpoints through the dashboard client.
 
 For all checks, run the following from the project root.
 
@@ -71,7 +73,7 @@ npm run format:check
 npm run test:coverage
 ```
 
-Coverage measures `src` except the server entry point, which is tested in child processes. Each test file runs in a fork with its own signing key and database. Team and note fixtures sign tokens directly to avoid repeated password hashing. The authentication and demo suites exercise registration and login over HTTP.
+Coverage measures `src` except the server entry point, which is tested in child processes. Each test file runs in a fork with its own signing key and database. Team and note fixtures sign tokens directly to avoid repeated password hashing. The authentication and demo suites exercise registration and login over HTTP. A React Testing Library test renders the workspace in jsdom against the real API and checks that an author can review and merge an unsaved draft after recovery.
 
 ## What I would change with more time
 
@@ -155,7 +157,7 @@ The last response should have one result with the member's `authorId` and `pagin
 
 ### Edit without losing changes
 
-New notes and notes upgrading from an unversioned schema start at version 1. Keep the version from the note you read. Send it in the PATCH body or as `?version=1` on DELETE. A missing or invalid version returns 400. Run this example in the same shell as the workflow above.
+New notes and notes upgrading from an unversioned schema start at version 1. Keep the version from the note you read. Send it in the PATCH body. Deleting or restoring a note also requires the `trashGeneration` you read. A missing or invalid version returns 400. Run this example in the same shell as the workflow above.
 
 ```bash
 note=$(curl -fsS "$team/notes" -H "$member_header" | jq -er '.data[0]')
@@ -165,7 +167,7 @@ edited=$(curl -fsS -X PATCH "$url" -H "$member_header" -H "$json" -d "$patch" | 
 jq '{title, content, version}' <<<"$edited"
 ```
 
-The database checks the team, note ID and version in the write itself. A change to either field increments the version. A PATCH that leaves the trimmed title and exact content unchanged returns 200 with the existing note, timestamp and version. Restoring identical text to an active note behaves the same way. Both still require the current version. If two clients submit different edits against the same version, only one can save. A stale edit, delete or restore on an active note returns `409 VERSION_CONFLICT`. Fetch the note again, reconcile your draft with the latest text and submit the merged change with the new version. Blindly retrying with a newer number could overwrite the other editor's work.
+The database checks the team, note ID and version in the write itself. A change to the title or content increments the version. A PATCH that leaves the trimmed title and exact content unchanged returns 200 with the existing note, timestamp and version. Restoring identical text to an active note behaves the same way. Both still require the current version. If two clients submit different edits against the same version, only one can save. A stale edit, delete or restore on an active note returns `409 VERSION_CONFLICT`. Fetch the note again, reconcile your draft with the latest text and submit the merged change with the new version. Blindly retrying with a newer number could overwrite the other editor's work.
 
 ### Recover a previous version
 
@@ -174,18 +176,30 @@ Continue the example above. The first edit saved the original title and content 
 ```bash
 history=$(curl -fsS "$url/revisions" -H "$member_header")
 jq '{currentVersion, current, data}' <<<"$history"
-restore=$(jq -c '{version:.currentVersion}' <<<"$history")
+restore=$(jq -c '{version:.currentVersion, trashGeneration:.current.trashGeneration}' <<<"$history")
 curl -fsS -X POST "$url/revisions/1/restore" -H "$member_header" -H "$json" \
   -d "$restore" | jq '.data | {title, content, version}'
 ```
 
-The history response includes `currentVersion` and `current` (title, content and deletion timestamp) from the same transaction as the revision list. Review that text before confirming a restore. On a 409, reload history and confirm again. The demo never retries a write automatically.
+The history response includes `currentVersion` and `current` (title, content, deletion timestamp and `trashGeneration`) from the same transaction as the revision list. Review that text before confirming a restore. On a 409, reload history and confirm again. The demo never retries a write automatically.
 
 ### Recover a note from trash
 
 Moving a note to trash and recovering it keep its version and history intact. Only the original author and team owner can see or recover a trashed note, and both need current membership. While the note is in trash, the revisions endpoint returns its latest text in `current`, its unchanged `currentVersion` and an empty list of earlier versions. Trying to recover an older revision returns 409.
 
-Use the version from `GET /teams/:teamId/notes?deleted=true` in both the restore URL and the request body. For example, recover a trashed note at version 2 with `POST /teams/:teamId/notes/:noteId/revisions/2/restore` and `{"version":2}`. The note returns at version 2, even if it has no saved snapshots. After recovery, members can use history normally. Restoring an earlier revision that changes the text then creates version 3.
+For DELETE, send both values from the active note in the query string. For recovery, read the latest state from `GET /teams/:teamId/notes?deleted=true` or the revisions endpoint. Use the current version in the restore URL and send both values in the JSON body. Continue the Bash example above to trash and recover version 3.
+
+```bash
+state=$(curl -fsS "$url" -H "$member_header" | jq -er '.data | "version=\(.version)&trashGeneration=\(.trashGeneration)"')
+curl -fsS -X DELETE "$url?$state" -H "$member_header"
+history=$(curl -fsS "$url/revisions" -H "$member_header")
+version=$(jq -er '.currentVersion' <<<"$history")
+recover=$(jq -c '{version:.currentVersion, trashGeneration:.current.trashGeneration}' <<<"$history")
+curl -fsS -X POST "$url/revisions/$version/restore" -H "$member_header" -H "$json" \
+  -d "$recover" | jq '.data | {version, trashGeneration, deletedAt}'
+```
+
+The note returns at version 3 with `trashGeneration` 3 and `deletedAt` null. Replaying the original DELETE would now return `409 VERSION_CONFLICT`. After another deletion, the earlier recovery request also returns 409. Reload and review the note before confirming a new action.
 
 ### Trash retention and permanent deletion
 
@@ -220,11 +234,11 @@ Registration and login share an in-memory limit of 30 requests per IP per 15 min
 | GET    | `/teams/:teamId/notes`                                     | Optional `search, page, limit, deleted` → 200 page                |
 | GET    | `/teams/:teamId/notes/:noteId`                             | 200 note                                                          |
 | PATCH  | `/teams/:teamId/notes/:noteId`                             | `version` and at least one of `title, content` → 200 updated note |
-| DELETE | `/teams/:teamId/notes/:noteId`                             | Required `?version=N` → 204 moves the note to trash               |
+| DELETE | `/teams/:teamId/notes/:noteId`                             | `?version=N&trashGeneration=G` → 204 moves the note to trash      |
 | GET    | `/teams/:teamId/notes/:noteId/revisions`                   | Optional `page, limit` → 200 history, `currentVersion`, `current` |
-| POST   | `/teams/:teamId/notes/:noteId/revisions/:revision/restore` | Current `version` in JSON → 200 restored note                     |
+| POST   | `/teams/:teamId/notes/:noteId/revisions/:revision/restore` | `version, trashGeneration` in JSON → 200 restored note            |
 
-Public profiles contain `id, email, createdAt`. A note contains `id, title, content, teamId, authorId, version, createdAt, updatedAt, deletedAt`. Dates are UTC ISO timestamps. Team, user and note IDs are UUIDs. Revision numbers are positive integers. The API assigns IDs, roles, authors and timestamps. Unknown body fields and empty patches fail validation.
+Public profiles contain `id, email, createdAt`. A note contains `id, title, content, teamId, authorId, version, trashGeneration, createdAt, updatedAt, deletedAt`. Dates are UTC ISO timestamps. Team, user and note IDs are UUIDs. Revision numbers are positive integers. The API assigns IDs, roles, authors and timestamps. Unknown body fields and empty patches fail validation.
 
 - Emails are trimmed, lowercased and capped at 254 characters. Passwords require at least 10 characters and at most 72 UTF-8 bytes to avoid bcrypt truncation. Hashing uses cost 12.
 - Team names and titles are trimmed and must contain 1–100 and 1–200 characters respectively. Content preserves whitespace and may be empty, up to 50,000 characters. Team names, titles, content and search terms must be well-formed Unicode without NUL characters. The JSON body limit is 256 KiB.
@@ -234,7 +248,9 @@ Public profiles contain `id, email, createdAt`. A note contains `id, title, cont
 
 **Retention.** When saving a new snapshot, the service keeps the newest 100 for that note and prunes the rest in the same transaction. Older snapshots are permanently removed and return 404 on restore. The limit counts saved snapshots, so gaps in version numbers do not shorten the history. Existing longer histories are trimmed when the next snapshot is saved for that note. Startup and reads never trim the history of active notes. Moving a note to trash or recovering it never creates or prunes a snapshot.
 
-Edits, deletions and restores accept a current version from 1 through 9,007,199,254,740,990 so the increment stays within JavaScript’s safe integer range. Out-of-range versions return 400. A valid but stale version on an active note returns 409. A content change and its snapshot commit together. Restoring an earlier revision of an active note preserves authorship. Trash and recovery update `deletedAt` and `updatedAt` without incrementing `version`. Existing versions and snapshots created by older releases keep their original numbers.
+PATCH requires `version`. DELETE and all revision restores require both `version` and `trashGeneration`. Each counter accepts integers from 1 through 9,007,199,254,740,990 so the next increment stays within JavaScript’s safe integer range. Missing or invalid counters return 400. A stale counter on an otherwise valid write returns 409. A content change and its snapshot commit together. Restoring an earlier revision of an active note preserves authorship. Trash and recovery update `deletedAt` and `updatedAt` and increment only `trashGeneration`.
+
+**Upgrading an existing database.** Run `npm run db:migrate` before starting the updated server. The migration initializes `trashGeneration` to 1 for every existing note, including notes in trash. Content versions and saved snapshots keep their original numbers. Rebuild the demo and refresh any open tabs so clients send both counters.
 
 Success responses wrap the result in `data`. Deletion returns an empty body. A page beyond the last match returns an empty array with the original totals.
 
@@ -333,6 +349,7 @@ erDiagram
         string title
         string content
         int version
+        int trashGeneration
         datetime deletedAt
         datetime createdAt
         datetime updatedAt

@@ -167,6 +167,13 @@
                   "kind": "scalar"
                 }
               },
+              "trashGeneration": {
+                "nullable": false,
+                "type": {
+                  "codecId": "sqlite/integer@1",
+                  "kind": "scalar"
+                }
+              },
               "updatedAt": {
                 "nullable": false,
                 "type": {
@@ -253,6 +260,9 @@
                 },
                 "title": {
                   "column": "title"
+                },
+                "trashGeneration": {
+                  "column": "trashGeneration"
                 },
                 "updatedAt": {
                   "column": "updatedAt"
@@ -787,6 +797,15 @@
                   "dataType": "sqlite/text",
                   "nullable": false
                 },
+                "trashGeneration": {
+                  "codecId": "sqlite/integer@1",
+                  "dataType": "sqlite/integer",
+                  "default": {
+                    "kind": "literal",
+                    "value": "1"
+                  },
+                  "nullable": false
+                },
                 "updatedAt": {
                   "codecId": "sqlite/datetime@1",
                   "dataType": "sqlite/datetime",
@@ -1187,7 +1206,7 @@
         "id": "__unbound__"
       }
     },
-    "storageHash": "35c15d2ca8ef2b201266455a7fed5aab7290010ee6d7eed34bda50299620e5db"
+    "storageHash": "db610712db58fd570c5a425fda42a7cdbd51995fbc2aa41ebeb4d5a002aeaaa2"
   },
   "execution": {
     "executionHash": "97be82d528b3f68ece23d36b2e34b8a2ba2eabf8d61f5879d3a19a2a216c25ad",

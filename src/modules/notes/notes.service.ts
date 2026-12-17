@@ -2,7 +2,7 @@ import { or } from '@prisma/orm-sqlite/orm-client';
 import type { Transaction } from '../../config/db.js';
 import { ApiError, forbidden, notFound } from '../../utils/errors.js';
 import { type TeamScope, withMembership } from '../teams/access.js';
-import type { NoteInput, NotePatch, NoteQuery, PageQuery } from './notes.schema.js';
+import type { NoteInput, NotePatch, NoteQuery, NoteState, PageQuery } from './notes.schema.js';
 import { trashCutoff } from './trash.js';
 
 const historyLimit = 100;
@@ -61,7 +61,12 @@ export function getNote(scope: TeamScope, id: string) {
 export function listRevisions(scope: TeamScope, id: string, { page, limit }: PageQuery) {
   return withMembership(scope, async (tx, role) => {
     const note = await findNote(tx, scope, id, role);
-    const current = { title: note.title, content: note.content, deletedAt: note.deletedAt };
+    const current = {
+      title: note.title,
+      content: note.content,
+      deletedAt: note.deletedAt,
+      trashGeneration: note.trashGeneration,
+    };
     if (note.deletedAt) {
       // Only the latest saved text is available until the note is active again.
       return {
@@ -91,28 +96,40 @@ async function saveVersion(
   tx: Transaction,
   scope: TeamScope,
   note: Awaited<ReturnType<typeof findNote>>,
-  version: number,
+  { version, trashGeneration }: NoteState,
   changes: Partial<NoteInput> & { deletedAt?: Date | null },
 ) {
   const textChanged =
     (changes.title ?? note.title) !== note.title ||
     (changes.content ?? note.content) !== note.content;
-  // A stale version must still conflict, even if the text happens to match.
-  if (version === note.version && !textChanged && changes.deletedAt === undefined) {
+  const trashChanged = changes.deletedAt !== undefined;
+  // Even an identical restore must conflict if the reviewed state has changed.
+  if (
+    version === note.version &&
+    trashGeneration === note.trashGeneration &&
+    !textChanged &&
+    !trashChanged
+  ) {
     return note;
   }
 
-  const updated = await tx.orm.Note.where({ id: note.id, teamId: scope.teamId, version })
+  const updated = await tx.orm.Note.where({
+    id: note.id,
+    teamId: scope.teamId,
+    version,
+    trashGeneration,
+  })
     .where((row) => (note.deletedAt ? row.deletedAt.eq(note.deletedAt) : row.deletedAt.isNull()))
     .update({
       ...changes,
       ...(textChanged ? { version: version + 1 } : {}),
+      ...(trashChanged ? { trashGeneration: trashGeneration + 1 } : {}),
     });
   if (!updated) {
     throw new ApiError(
       409,
       'VERSION_CONFLICT',
-      'The note has changed. Read the latest version before retrying.',
+      'The note has changed. Review its latest text and trash state before retrying.',
     );
   }
   // Trash and recovery keep the current text on the note, outside the snapshot limit.
@@ -145,19 +162,25 @@ async function saveVersion(
 export function editNote(scope: TeamScope, id: string, { version, ...changes }: NotePatch) {
   return withMembership(scope, async (tx) => {
     const note = await findNote(tx, scope, id);
-    return saveVersion(tx, scope, note, version, changes);
+    return saveVersion(
+      tx,
+      scope,
+      note,
+      { version, trashGeneration: note.trashGeneration },
+      changes,
+    );
   });
 }
 
-export function deleteNote(scope: TeamScope, id: string, version: number) {
+export function deleteNote(scope: TeamScope, id: string, state: NoteState) {
   return withMembership(scope, async (tx, role) => {
     const note = await findNote(tx, scope, id);
     if (role !== 'OWNER' && note.authorId !== scope.userId) throw forbidden();
-    await saveVersion(tx, scope, note, version, { deletedAt: new Date() });
+    await saveVersion(tx, scope, note, state, { deletedAt: new Date() });
   });
 }
 
-export function restoreNote(scope: TeamScope, id: string, revision: number, version: number) {
+export function restoreNote(scope: TeamScope, id: string, revision: number, state: NoteState) {
   return withMembership(scope, async (tx, role) => {
     const note = await findNote(tx, scope, id, role);
     if (note.deletedAt) {
@@ -168,14 +191,14 @@ export function restoreNote(scope: TeamScope, id: string, revision: number, vers
           'Recover the latest version from trash before restoring an earlier revision.',
         );
       }
-      return saveVersion(tx, scope, note, version, { deletedAt: null });
+      return saveVersion(tx, scope, note, state, { deletedAt: null });
     }
     const snapshot = await tx.orm.NoteRevision.where({
       noteId: note.id,
       version: revision,
     }).first();
     if (!snapshot) throw notFound();
-    return saveVersion(tx, scope, note, version, {
+    return saveVersion(tx, scope, note, state, {
       title: snapshot.title,
       content: snapshot.content,
     });

@@ -1,14 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { once } from 'node:events';
+import { browserClient } from './browser-client.js';
 import request from 'supertest';
 import { build } from 'vite';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { team, member } from './fixtures.js';
 import { loadHistory, restoreFromHistory } from '../web/history.js';
-import { client, keys, type Entry } from '../web/api.js';
+import { keys } from '../web/api.js';
 
 test('Express serves the Vite build under /demo/ without intercepting API requests', async () => {
   const outDir = mkdtempSync(join(tmpdir(), 'notes-demo-'));
@@ -31,27 +31,6 @@ test('Express serves the Vite build under /demo/ without intercepting API reques
     rmSync(outDir, { recursive: true, force: true });
   }
 });
-
-async function browserClient() {
-  const server = createApp().listen(0, '127.0.0.1');
-  onTestFinished(async () => {
-    vi.unstubAllGlobals();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
-  await once(server, 'listening');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing HTTP port');
-  // Supply the browser's origin and tab storage while using real HTTP and SQLite.
-  const send = globalThis.fetch;
-  vi.stubGlobal('fetch', (path: string, init: RequestInit) =>
-    send('http://127.0.0.1:' + address.port + path, init),
-  );
-  const session = { token: '' };
-  vi.stubGlobal('sessionStorage', { getItem: () => session.token });
-  const entries: Entry[] = [];
-  const call = client((entry) => entries.push(entry));
-  return { call, session, entries };
-}
 
 test('the browser client exercises every endpoint and masks credentials in the inspector', async () => {
   const { call, session, entries } = await browserClient();
@@ -81,7 +60,10 @@ test('the browser client exercises every endpoint and masks credentials in the i
   const edit = { ...ids, body: { content: 'Second', version: note.version } };
   const edited = (await call('edit', edit)).data;
   await expect(call('edit', edit)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
-  await call('trash', { ...ids, query: { version: String(edited.version) } });
+  await call('trash', {
+    ...ids,
+    query: { version: String(edited.version), trashGeneration: String(edited.trashGeneration) },
+  });
   const history = await call('revisions', ids);
   expect(history).toMatchObject({ currentVersion: 2, data: [], current: { content: 'Second' } });
   const approve = vi.fn(() => true);
@@ -90,7 +72,13 @@ test('the browser client exercises every endpoint and masks credentials in the i
   expect.assert(restored?.kind === 'restored');
   expect(restored.note).toMatchObject({ content: 'Second', version: 2, deletedAt: null });
   expect((await loadHistory(call, ids)).data).toMatchObject([{ version: 1, content: 'First' }]);
-  await call('trash', { ...ids, query: { version: String(restored.note.version) } });
+  await call('trash', {
+    ...ids,
+    query: {
+      version: String(restored.note.version),
+      trashGeneration: String(restored.note.trashGeneration),
+    },
+  });
   await expect(call('emptyTrash', { teamId })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   session.token = owner;
   await call('emptyTrash', { teamId });
@@ -137,4 +125,27 @@ test('the demo confirms the reviewed version and refreshes on a second edit with
   expect(approve).toHaveBeenLastCalledWith(expect.stringContaining('over version 3'));
   expect(confirmed).toMatchObject({ kind: 'restored', note: { version: 4, content: 'First' } });
   expect((await loadHistory(call, ids)).data[0]?.content).toBe('Third');
+});
+
+test('the demo asks for fresh confirmation after a second deletion of the same text', async () => {
+  const { call, session, entries } = await browserClient();
+  const group = await team();
+  session.token = group.owner.token;
+  const teamId = group.id;
+  const note = (await call('create', { teamId, body: { title: 'Plan', content: 'Draft' } })).data;
+  const ids = { teamId, noteId: note.id };
+  const trash = (trashGeneration: number) =>
+    call('trash', { ...ids, query: { version: '1', trashGeneration: String(trashGeneration) } });
+  await trash(note.trashGeneration);
+  const first = await loadHistory(call, ids);
+  const recovery = await restoreFromHistory(call, ids, first, 1, () => true);
+  expect.assert(recovery?.kind === 'restored');
+  await trash(recovery.note.trashGeneration);
+  const stale = await restoreFromHistory(call, ids, first, 1, () => true);
+  expect.assert(stale?.kind === 'changed');
+  expect(stale.history.currentVersion).toBe(first.currentVersion);
+  expect(stale.history.current.trashGeneration).not.toBe(first.current.trashGeneration);
+  expect(entries.filter((e) => e.key === 'restore').map((e) => e.status)).toEqual([200, 409]);
+  const confirmed = await restoreFromHistory(call, ids, stale.history, 1, () => true);
+  expect(confirmed).toMatchObject({ kind: 'restored', note: { version: 1, deletedAt: null } });
 });
